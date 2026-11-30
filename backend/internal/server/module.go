@@ -141,6 +141,7 @@ func builtinModules() []Module {
 		&helmModule{},
 		&gpuModule{},
 		&promModule{},
+		&lokiModule{},
 		&gatewayModule{},
 		&hubbleModule{},
 		&upgradeModule{},

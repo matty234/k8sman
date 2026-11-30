@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import '../api/client.dart';
+import '../api/error_info.dart' show errorText;
 import '../api/models.dart';
+import '../loki/loki_api.dart';
 import 'namespace_scope.dart';
 import 'log_buffer.dart';
 import 'log_session.dart';
@@ -77,6 +79,12 @@ class AggregateLogStream extends LogSession {
   /// A fixed list of pods of one namespace, instead of a query.
   final List<String> podNames;
 
+  /// A RE2 pattern for the pod names of the workload, for Loki (anchored
+  /// there), which unlike the live view can't follow a label selector: e.g.
+  /// `web-[a-z0-9]{5,10}-[a-z0-9]{5}` for Deployment web. It also matches
+  /// pods that no longer exist.
+  final String? lokiPodRegex;
+
   @override
   String get namespace => scope.single ?? '';
 
@@ -115,6 +123,7 @@ class AggregateLogStream extends LogSession {
   Timer? _settle;
   DateTime _connectedAt = DateTime.now();
   bool _disposed = false;
+  bool _liveFollow = true;
   List<int>? _rows;
 
   AggregateLogStream({
@@ -124,6 +133,7 @@ class AggregateLogStream extends LogSession {
     this.podNames = const [],
     this.podRegex,
     this.containerRegex,
+    this.lokiPodRegex,
     this.title,
     bool allContainers = false,
     int? tail,
@@ -142,8 +152,32 @@ class AggregateLogStream extends LogSession {
   @override
   String get pod => '';
 
-  /// Pods with a running stream.
-  int get podCount => _live.length;
+  /// Pods with a running stream (in Loki mode, the pods that have lines).
+  int get podCount => fromLoki ? _byPod.length : _live.length;
+
+  @override
+  bool get canLoki => scope.single != null && (podNames.isNotEmpty || lokiPodRegex != null || podRegex != null);
+
+  @override
+  void setOrigin(LogOrigin o) {
+    if (o == origin) return;
+    origin = o;
+    if (fromLoki) {
+      _liveFollow = follow;
+      follow = false;
+    } else {
+      follow = _liveFollow;
+    }
+    _subscribe();
+    notifyListeners();
+  }
+
+  @override
+  void setLokiSince(int seconds) {
+    lokiSince = seconds;
+    _subscribe();
+    notifyListeners();
+  }
 
   @override
   String get label {
@@ -361,6 +395,7 @@ class AggregateLogStream extends LogSession {
     invalidateRows();
     resetMatches();
     error = null;
+    notice = null;
     phase = LogPhase.connecting;
     _connectedAt = DateTime.now();
     // A quiet workload sends nothing at first: don't spin "Connecting" forever.
@@ -369,7 +404,7 @@ class AggregateLogStream extends LogSession {
       phase = LogPhase.streaming;
       notifyListeners();
     });
-    _sub = _open(follow: follow && !_previous).listen(_onMessage, onError: (Object e) => _finish(LogPhase.error, '$e'), onDone: () => _finish(LogPhase.eof));
+    _sub = (fromLoki ? _openLoki() : _open(follow: follow && !_previous)).listen(_onMessage, onError: (Object e) => _finish(LogPhase.error, errorText(e)), onDone: () => _finish(LogPhase.eof));
   }
 
   Stream<AggregateMessage> _open({required bool follow}) => api.aggregateLogs(
@@ -385,8 +420,28 @@ class AggregateLogStream extends LogSession {
     previous: _previous,
   );
 
+  /// Loki mode: one query for the pods by name (or by the workload's name
+  /// pattern), so pods that are gone show too.
+  Stream<AggregateMessage> _openLoki() async* {
+    final regex = podNames.isNotEmpty ? null : (lokiPodRegex ?? '.*(?:$podRegex).*');
+    final r = await LokiApi.of(api).logs(
+      namespace: scope.single ?? '',
+      pods: podNames,
+      podRegex: regex,
+      sinceSeconds: lokiSince,
+      limit: kMaxLogLines,
+    );
+    if (r.truncated) notice = 'Showing the newest ${r.limit} lines of the range. Pick a shorter range to see older ones.';
+    final re = containerRegex == null ? null : RegExp(containerRegex!);
+    yield AggregateMessage(lines: [
+      for (final l in r.lines)
+        if (re == null || re.hasMatch(l.container)) l,
+    ]);
+  }
+
   @override
   Future<List<String>?> fetchFull() async {
+    if (fromLoki) return null;
     final out = <String>[];
     // The same query and range, read to the end rather than followed, merged
     // by the backend and prefixed like the buffer.

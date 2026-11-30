@@ -316,6 +316,22 @@ Everything k8sman does, by area. The [README](../README.md) has the tour.
   its `default-container` annotation, else `main`, else the first.
 - **Logs** on an Argo Workflow opens one such tab for all its step pods
   (`main` container), following new steps live.
+- Logs from Loki: where Grafana Loki is found in the cluster (see
+  **App ▸ Integrations**), pod and aggregated log tabs get a **Live | Loki**
+  switch. Live is the kubelet, as above. Loki reads a static time range
+  (`last 5m` up to `7d`, newest 10,000 lines kept, a note says when the range
+  held more) with a **Refresh** button; search, regex, ANSI colour,
+  newest-first, timestamps and Download work as usual. Follow and Previous
+  don't apply. Loki keeps what was shipped, so it shows pods that were
+  deleted and ranges the kubelet no longer holds. On an aggregated tab the
+  **Sources** menu has **Logs from Loki (includes pods that are gone)**. A
+  workload's pods are matched by name, not by label selector: Deployment
+  `web` reads pods named `web-<replicaset hash>-<5 chars>` (so the pods of
+  every old ReplicaSet too), StatefulSet `web-<ordinal>`, DaemonSet,
+  ReplicaSet and Job `web-<5 chars>`. Services and tabs spanning several
+  namespaces have no Loki source. All containers of a pod are shown (Loki
+  doesn't know the default container). Loki mode is read-only, so it works
+  on read-only contexts; live tail from Loki is not offered.
 - Terminals into any container, with automatic shell detection
   (zsh → bash → ash → sh). Font size is adjustable (⌘+ / ⌘− / ⌘0) and ⌘K clears.
 - KubeVirt serial console: **Serial console** on a running VirtualMachine or
@@ -475,11 +491,28 @@ Everything k8sman does, by area. The [README](../README.md) has the tour.
   appearance and remembers its size and position.
 - Self-contained: the Go backend is embedded and supervised, restarted with
   backoff if it crashes, and stopped with the app.
+- Loki (Settings ▸ Integrations ▸ Loki) is found through its Services:
+  names or `app.kubernetes.io/name` with `loki` in them (`loki-gateway`,
+  `loki`, `loki-read`, `loki-query-frontend`, `<release>-loki-gateway`),
+  preferring gateway, then query-frontend, then read, then a single binary,
+  and within a kind `loki`, `monitoring`, `logging` and `observability`
+  namespaces first. Internal components (ingester, distributor, querier,
+  headless, memberlist, caches…) are skipped. Ports: 80 then 3100 for a
+  gateway, 3100 then 80 otherwise. A Service counts when
+  `/loki/api/v1/labels` answers through the API server's service proxy; the
+  row says "Loki found: monitoring/loki-gateway" or "Loki not found". The
+  row's form overrides this per cluster: namespace, Service, port, path
+  prefix, an optional tenant (sent as `X-Scope-OrgID`), and the stream
+  label names. Without an override the labels are detected from Loki's
+  label names: `namespace` / `pod` / `container` (promtail, Grafana Alloy,
+  k8s-monitoring) or `k8s_namespace_name` / `k8s_pod_name` /
+  `k8s_container_name` (OpenTelemetry), whichever set fits best. See
+  [API.md](../API.md#loki).
 - Your login-shell environment is passed to the backend, so kubeconfig exec
   credential plugins are found.
 - Automatic, EdDSA-signed updates with Sparkle.
 - Integrations you don't use (Argo CD, Argo Workflows, Helm, GPUs,
-  Prometheus, Gateway API, Hubble, Metrics, Add-ons) can be turned off in
+  Prometheus, Loki, Gateway API, Hubble, Metrics, Add-ons) can be turned off in
   **Settings ▸ Integrations** (also the palette's **Integrations…**): their
   pages, panels, palette entries and overview checks go away. Each row also
   says how the integration stands on the current cluster (for example "2 GPU
@@ -487,6 +520,7 @@ Everything k8sman does, by area. The [README](../README.md) has the tour.
   found, metrics-server available or not), checked once per cluster after
   the first table appears, and expands to the settings of those that have
   some: Hubble's relay, and Argo CD's sign-in (token, argocd CLI login or
-  initial admin password). Hubble starts on **auto** (on where it is found,
+  initial admin password), and Loki's Service, path prefix, tenant and label
+  names. Hubble starts on **auto** (on where it is found,
   off elsewhere, nothing probing or port-forwarding); its switch turns it
   on everywhere or off, and "Use auto" on its row goes back.

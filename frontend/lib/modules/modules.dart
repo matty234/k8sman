@@ -20,6 +20,7 @@ import 'hubble_module.dart';
 import 'metrics_module.dart';
 import 'module.dart';
 import 'plugins_module.dart';
+import 'loki_module.dart';
 import 'prometheus_module.dart';
 import 'upgrade_module.dart';
 
@@ -35,6 +36,7 @@ const List<AppModule> builtInModules = [
   ArgoCdModule(),
   ArgoWorkflowsModule(),
   PrometheusModule(),
+  LokiModule(),
   GatewayModule(),
   HubbleModule(),
   UpgradeModule(),

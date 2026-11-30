@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../api/client.dart';
+import '../api/error_info.dart' show errorText;
 import '../api/models.dart';
 import '../panels/pod/pod_logic.dart';
 import '../util/k8s.dart';
+import '../loki/loki_api.dart';
 import 'dock_tab.dart';
 import 'aggregate_log_stream.dart';
 import 'log_session.dart';
@@ -42,6 +44,8 @@ class LogStream extends LogSession {
   Timer? _flushTimer;
   Timer? _startPoll;
   bool _disposed = false;
+  int _gen = 0; // bumped by every _cancel: a Loki answer for an older one is dropped
+  bool _liveFollow = true;
 
   LogStream({required this.api, required this.namespace, required this.pod, required String container, required this.podObject, this.previous = false})
     // ignore: prefer_initializing_formals
@@ -73,9 +77,33 @@ class LogStream extends LogSession {
   }
 
   @override
+  bool get canLoki => true;
+
+  @override
+  void setOrigin(LogOrigin o) {
+    if (o == origin) return;
+    origin = o;
+    if (fromLoki) {
+      _liveFollow = follow;
+      follow = false;
+    } else {
+      follow = _liveFollow;
+    }
+    _subscribe();
+    notifyListeners();
+  }
+
+  @override
+  void setLokiSince(int seconds) {
+    lokiSince = seconds;
+    _subscribe();
+    notifyListeners();
+  }
+
+  @override
   Future<List<String>?> fetchFull() async {
     final c = current;
-    if (c == null) return null;
+    if (c == null || fromLoki) return null;
     final out = <String>[];
     // The same range and options, read to the end rather than followed.
     await for (final m in api.logs(namespace: namespace, pod: pod, container: c.name, tailLines: tail, sinceSeconds: since, previous: previous, follow: false, timestamps: timestamps)) {
@@ -115,6 +143,7 @@ class LogStream extends LogSession {
   }
 
   void _cancel() {
+    _gen++;
     _sub?.cancel();
     _sub = null;
     _flushTimer?.cancel();
@@ -131,6 +160,11 @@ class LogStream extends LogSession {
     maxLen = 0;
     invalidateRows();
     error = null;
+    notice = null;
+    if (fromLoki) {
+      unawaited(_queryLoki());
+      return;
+    }
     final c = current;
     if (c == null) {
       phase = LogPhase.error;
@@ -147,6 +181,28 @@ class LogStream extends LogSession {
     _sub = api
         .logs(namespace: namespace, pod: pod, container: c.name, tailLines: tail, sinceSeconds: since, previous: previous, follow: follow && !previous, timestamps: timestamps)
         .listen(_onMessage, onError: (Object e) => _finish(LogPhase.error, '$e'), onDone: () => _finish(LogPhase.eof));
+  }
+
+  /// Loki mode: one query for this container's lines of the chosen range
+  /// (the pod may be gone by now; Loki still has what it shipped).
+  Future<void> _queryLoki() async {
+    phase = LogPhase.connecting;
+    final gen = _gen;
+    try {
+      final r = await LokiApi.of(api).logs(namespace: namespace, pods: [pod], container: _container, sinceSeconds: lokiSince, limit: kMaxLogLines);
+      if (_disposed || gen != _gen) return;
+      for (final l in r.lines) {
+        _pending.add(timestamps && l.ts.isNotEmpty ? '${l.ts} ${l.line}' : l.line);
+      }
+      if (r.truncated) notice = 'Showing the newest ${r.limit} lines of the range. Pick a shorter range to see older ones.';
+      _flush();
+      phase = LogPhase.eof;
+    } catch (e) {
+      if (_disposed || gen != _gen) return;
+      phase = LogPhase.error;
+      error = errorText(e);
+    }
+    notifyListeners();
   }
 
   /// The dock has no live pod watch; poll the pod while the container is
@@ -361,7 +417,8 @@ class LogDock extends ChangeNotifier {
   /// pod matching [selector] / [selectors] (unioned) and [podRegex], or of
   /// exactly [pods]; the tab follows pods as they come and go. [namespace]
   /// (or [scope], several namespaces; empty = all) says where to look.
-  /// [title] is e.g. `deploy/web`.
+  /// [lokiPodRegex] names the workload's pods for the Loki source (see
+  /// [AggregateLogStream.lokiPodRegex]). [title] is e.g. `deploy/web`.
   AggregateLogStream openAggregate(
     String namespace, {
     NamespaceScope? scope,
@@ -370,6 +427,7 @@ class LogDock extends ChangeNotifier {
     List<String> pods = const [],
     String? podRegex,
     String? containerRegex,
+    String? lokiPodRegex,
     String? title,
     bool? allContainers,
     int? tail,
@@ -388,6 +446,7 @@ class LogDock extends ChangeNotifier {
         podNames: pods,
         podRegex: podRegex,
         containerRegex: containerRegex,
+        lokiPodRegex: lokiPodRegex,
         title: title,
         allContainers: allContainers ?? false,
         tail: tail,

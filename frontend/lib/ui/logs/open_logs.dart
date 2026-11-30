@@ -44,6 +44,21 @@ const _kindShort = {'Deployment': 'deploy', 'StatefulSet': 'sts', 'DaemonSet': '
 /// can merge.
 bool hasWorkloadLogs(String kind) => _kindShort.containsKey(kind);
 
+/// The pod-name pattern of workload [name] of [kind] (RE2; Loki anchors it),
+/// which also matches pods that no longer exist: Deployment pods are
+/// `name-<replicaset hash>-<5 chars>`, ReplicaSet, DaemonSet and Job pods
+/// `name-<5 chars>`, StatefulSet pods `name-<ordinal>`. Null for kinds with
+/// no naming rule (Service).
+String? lokiPodRegex(String kind, String name) {
+  final n = RegExp.escape(name);
+  return switch (kind) {
+    'Deployment' => '$n-[a-z0-9]{5,10}-[a-z0-9]{5}',
+    'ReplicaSet' || 'DaemonSet' || 'Job' => '$n-[a-z0-9]{5}',
+    'StatefulSet' => '$n-[0-9]+',
+    _ => null,
+  };
+}
+
 String _shortKind(String kind) => _kindShort[kind] ?? kind.toLowerCase();
 
 /// Opens (or focuses) one aggregated log tab for the pods selected by the
@@ -55,7 +70,13 @@ void openWorkloadLogs(BuildContext context, PanelContext ctx, {bool? allContaine
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('No pod selector')));
     return;
   }
-  context.read<LogDock>().openAggregate(ctx.namespace ?? '', selector: sel, title: '${_shortKind(ctx.type.kind)}/${ctx.name}', allContainers: allContainers);
+  context.read<LogDock>().openAggregate(
+    ctx.namespace ?? '',
+    selector: sel,
+    lokiPodRegex: lokiPodRegex(ctx.type.kind, ctx.name),
+    title: '${_shortKind(ctx.type.kind)}/${ctx.name}',
+    allContainers: allContainers,
+  );
 }
 
 /// One merged tab per namespace for the pods of several [rows] of the same
@@ -80,7 +101,14 @@ Future<void> openWorkloadsLogs(BuildContext context, ResourceType type, List<Tab
     if (sels.isEmpty) continue;
     final names = [for (final o in e.value) '${dig(o, ['metadata', 'name'])}'];
     final title = '${_shortKind(type.kind)}/${names.first}${names.length > 1 ? ' +${names.length - 1}' : ''}';
-    dock.openAggregate(e.key, selectors: sels, title: title, allContainers: allContainers);
+    final regexes = [for (final o in e.value) lokiPodRegex(type.kind, '${dig(o, ['metadata', 'name'])}')];
+    dock.openAggregate(
+      e.key,
+      selectors: sels,
+      lokiPodRegex: regexes.contains(null) ? null : regexes.map((r) => '(?:$r)').join('|'),
+      title: title,
+      allContainers: allContainers,
+    );
     opened++;
   }
   if (opened == 0) messenger?.showSnackBar(const SnackBar(content: Text('No pod selector')));
