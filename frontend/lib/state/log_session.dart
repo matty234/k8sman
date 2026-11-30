@@ -13,6 +13,13 @@ typedef LogRange = ({int tail, int? since});
 
 enum LogPhase { connecting, streaming, eof, error, notStarted }
 
+/// Where a session reads from: the kubelet (live, followable) or Loki (a
+/// static time range, read again with Refresh).
+enum LogOrigin { live, loki }
+
+/// The time ranges offered in Loki mode: label and seconds.
+const lokiSinceChoices = [('5m', 300), ('15m', 900), ('1h', 3600), ('6h', 21600), ('1d', 86400), ('3d', 259200), ('7d', 604800)];
+
 /// What the log viewer shows and edits: a bounded line buffer with search
 /// and view options. [LogStream] (one container) and [AggregateLogStream]
 /// (many pods, merged) both extend it, so one viewer renders either.
@@ -35,6 +42,23 @@ abstract class LogSession extends DockTab {
 
   /// Only the last [since] seconds are loaded (null = the [tail] limit alone).
   int? since;
+
+  /// Live (kubelet) or Loki. Loki mode shows the last [lokiSince] seconds.
+  LogOrigin origin = LogOrigin.live;
+  int lokiSince = 3600;
+  bool get fromLoki => origin == LogOrigin.loki;
+
+  /// A note under the toolbar (Loki: the range holds more lines than shown).
+  String? notice;
+
+  /// Whether this session can read from Loki (its pods are known by name).
+  bool get canLoki => false;
+
+  /// Switches between live and Loki (reconnects).
+  void setOrigin(LogOrigin o);
+
+  /// Changes Loki mode's time range (re-queries).
+  void setLokiSince(int seconds);
 
   RegExp? _re;
   String? _reError;

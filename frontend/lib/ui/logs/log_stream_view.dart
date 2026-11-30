@@ -5,6 +5,8 @@ import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:provider/provider.dart';
 
 import '../../panels/pod/pod_logic.dart';
+import '../../modules/loki_module.dart' show lokiAvailableIn;
+import '../../modules/modules.dart' show moduleStatuses;
 import '../../panels/pod/pod_widgets.dart';
 import '../../state/app_state.dart';
 import '../../state/log_dock.dart';
@@ -38,6 +40,7 @@ String logStreamSummary(LogSession s) => [
   '${s.lines.length} line${s.lines.length == 1 ? '' : 's'}',
   if (s.dropped > 0) '${s.dropped} older dropped',
   if (s.previous) 'previous instance',
+  if (s.fromLoki) 'from Loki',
 ].join(' · ');
 
 /// Toolbar + virtualised log list for one [LogSession] (a single container's
@@ -218,6 +221,8 @@ class _LogStreamViewState extends State<LogStreamView> {
         Container(height: 1, color: colors.separator),
         if (s.phase == LogPhase.error && s.lines.isNotEmpty)
           Padding(padding: const EdgeInsets.fromLTRB(10, 6, 10, 6), child: InlineMessage(s.error ?? 'error', isError: true)),
+        if (s.fromLoki && s.notice != null && s.lines.isNotEmpty)
+          Padding(padding: const EdgeInsets.fromLTRB(10, 6, 10, 6), child: InlineMessage(s.notice!, icon: Icons.info_outline)),
         Expanded(
           child: ColoredBox(color: theme.colorScheme.surface, child: s.lines.isEmpty ? _emptyState(context) : _logList(context, indices, count)),
         ),
@@ -248,6 +253,8 @@ class _LogStreamViewState extends State<LogStreamView> {
         );
       case LogPhase.error:
         body = InlineMessage(s.error ?? 'error', isError: true);
+      case LogPhase.eof || LogPhase.streaming when s.fromLoki:
+        body = const InlineMessage('No lines in Loki for these pods in this time range. Try a longer range, or check the label names in Settings > Integrations > Loki.', icon: Icons.notes);
       case LogPhase.eof || LogPhase.streaming:
         final hint = !s.previous && (c?.restarts ?? 0) > 0 ? ' — the container has restarted; try "Previous"' : '';
         body = InlineMessage(s is AggregateLogStream && (s as AggregateLogStream).podCount == 0 ? (s.previous ? 'No previous instances' : 'No running pods match yet') : 'No log output$hint', icon: Icons.notes);
@@ -388,8 +395,23 @@ class _Toolbar extends StatelessWidget {
         final compact = box.maxWidth < 820;
         final searchW = (box.maxWidth * 0.34).clamp(120.0, 260.0);
         void setTimestamps(bool v) => ls != null ? ls.setOptions(timestamps: v) : agg!.setOptions(timestamps: v);
+        final loki = s.fromLoki;
         final options = <Widget>[
-          if (agg != null) ...[
+          if (s.canLoki) _OriginSwitch(stream: s, compact: compact),
+          if (loki && agg != null) ...[_SourcesMenu(stream: agg), _PodCount(stream: agg)],
+          if (loki) ...[
+            _box(
+              context,
+              MenuSelect<int>(
+                value: s.lokiSince,
+                options: [for (final (label, secs) in lokiSinceChoices) (secs, Text('last $label', style: theme.textTheme.bodySmall))],
+                onChanged: s.setLokiSince,
+              ),
+              tooltip: 'Time range to read from Loki (the newest $kMaxLogLines lines are kept)',
+            ),
+            _Toggle(label: 'Refresh', icon: Icons.refresh, value: false, compact: compact, tooltip: 'Query Loki again', onChanged: (_) => s.reconnect()),
+          ],
+          if (!loki && agg != null) ...[
             _SourcesMenu(stream: agg),
             _Toggle(
               label: 'All containers',
@@ -430,6 +452,7 @@ class _Toolbar extends StatelessWidget {
               ),
               tooltip: 'Container',
             ),
+          if (!loki) ...[
           _box(
             context,
             MenuSelect<LogRange>(
@@ -470,6 +493,7 @@ class _Toolbar extends StatelessWidget {
                       ? (v) => ls.setOptions(previous: v)
                       : null,
             ),
+          ],
           _Toggle(label: 'Timestamps', icon: Icons.schedule, value: s.timestamps, compact: compact, onChanged: setTimestamps),
           _Toggle(
             label: 'Wrap',
@@ -712,7 +736,7 @@ class _SourcesMenu extends StatelessWidget {
     return MenuButton<Object>(
       tooltip: 'Show or hide pods and containers',
       onSelected: (_) {},
-      items: () => [_SourcesEntry(stream)],
+      items: () => [_SourcesEntry(stream, !stream.fromLoki && stream.canLoki && lokiAvailableIn(context))],
       builder: (h) => Container(
         height: 24,
         padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -738,7 +762,10 @@ class _SourcesMenu extends StatelessWidget {
 
 class _SourcesEntry extends PopupMenuEntry<Object> {
   final AggregateLogStream stream;
-  const _SourcesEntry(this.stream);
+
+  /// Offer "Logs from Loki" under the pod list.
+  final bool offerLoki;
+  const _SourcesEntry(this.stream, this.offerLoki);
 
   @override
   double get height => 40;
@@ -780,7 +807,7 @@ class _SourcesEntryState extends State<_SourcesEntry> {
           ),
         );
         final pods = s.pods;
-        return ConstrainedBox(
+        final list = ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 360, minWidth: 260),
           child: pods.isEmpty
               ? const Padding(padding: EdgeInsets.all(12), child: Text('No pods yet'))
@@ -810,6 +837,69 @@ class _SourcesEntryState extends State<_SourcesEntry> {
                     ],
                   ),
                 ),
+        );
+        if (!widget.offerLoki) return list;
+        return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          list,
+          const Divider(height: 1),
+          InkWell(
+            key: const ValueKey('log-sources-loki'),
+            onTap: () {
+              Navigator.pop(context);
+              s.setOrigin(LogOrigin.loki);
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(children: [
+                Icon(Icons.history, size: 14, color: theme.hintColor),
+                const SizedBox(width: 8),
+                Flexible(child: Text('Logs from Loki (includes pods that are gone)', style: theme.textTheme.bodySmall)),
+              ]),
+            ),
+          ),
+        ]);
+      },
+    );
+  }
+}
+
+/// "Live | Loki": where the tab reads from. Only offered where Loki was
+/// found (and always while the tab is already on Loki).
+class _OriginSwitch extends StatelessWidget {
+  final LogSession stream;
+  final bool compact;
+  const _OriginSwitch({required this.stream, required this.compact});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListenableBuilder(
+      listenable: moduleStatuses,
+      builder: (context, _) {
+        if (!stream.fromLoki && !lokiAvailableIn(context)) return const SizedBox.shrink();
+        return Tooltip(
+          message: 'Live reads the kubelet (today\'s logs, followable). Loki reads a time range from Loki, also for pods that are gone.',
+          child: Container(
+            key: const ValueKey('log-origin'),
+            height: 24,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            margin: const EdgeInsets.only(right: 4),
+            decoration: BoxDecoration(
+              border: Border.all(color: theme.colorScheme.outlineVariant),
+              borderRadius: BorderRadius.circular(5),
+            ),
+            child: Center(
+              widthFactor: 1,
+              child: MenuSelect<LogOrigin>(
+                value: stream.origin,
+                options: [
+                  (LogOrigin.live, Text('Live', style: theme.textTheme.bodySmall)),
+                  (LogOrigin.loki, Text('Loki', style: theme.textTheme.bodySmall)),
+                ],
+                onChanged: stream.setOrigin,
+              ),
+            ),
+          ),
         );
       },
     );
