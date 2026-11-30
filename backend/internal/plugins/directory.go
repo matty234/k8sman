@@ -392,7 +392,7 @@ func (d *Directory) State(ctx context.Context, maxAge time.Duration, served func
 		moving := !installed && st.Migrated[id] == settings.MigratedConsent && legacyVersion != ""
 		if served != nil {
 			for _, k := range dp.Kinds {
-				if served(k) {
+				if !builtinKind(k) && served(k) {
 					dp.Matched = append(dp.Matched, k)
 				}
 			}
@@ -758,4 +758,26 @@ func (d *Directory) Run(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// builtinGroups are the Kubernetes API groups every cluster serves (plus
+// metrics-server's); groups without a dot (core, apps, batch, autoscaling,
+// policy) are built in too. A plugin's kinds in them say nothing about
+// what the cluster runs: Karpenter's Node section isn't a reason to
+// suggest Karpenter.
+var builtinGroups = map[string]bool{
+	"admissionregistration.k8s.io": true, "apiextensions.k8s.io": true, "apiregistration.k8s.io": true,
+	"authentication.k8s.io": true, "authorization.k8s.io": true, "certificates.k8s.io": true,
+	"coordination.k8s.io": true, "discovery.k8s.io": true, "events.k8s.io": true,
+	"flowcontrol.apiserver.k8s.io": true, "internal.apiserver.k8s.io": true, "metrics.k8s.io": true,
+	"networking.k8s.io": true, "node.k8s.io": true, "rbac.authorization.k8s.io": true,
+	"resource.k8s.io": true, "scheduling.k8s.io": true, "storage.k8s.io": true,
+	"storagemigration.k8s.io": true,
+}
+
+// builtinKind reports whether a kind key ("group/Kind") is a built-in
+// Kubernetes kind.
+func builtinKind(k string) bool {
+	g, _, _ := strings.Cut(k, "/")
+	return !strings.Contains(g, ".") || builtinGroups[g]
 }

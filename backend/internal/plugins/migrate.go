@@ -68,7 +68,7 @@ func inUse(s settings.Settings, m *Manifest, served func(string) bool) (used, kn
 		return true, true
 	}
 	for _, k := range m.KindOrder {
-		if _, ok := s.Tables[k]; ok && k != "*" {
+		if _, ok := s.Tables[k]; ok && k != "*" && !builtinKind(k) {
 			return true, true
 		}
 	}
@@ -76,7 +76,7 @@ func inUse(s settings.Settings, m *Manifest, served func(string) bool) (used, kn
 		return false, false
 	}
 	for _, k := range m.KindOrder {
-		if k != "*" && served(k) {
+		if k != "*" && !builtinKind(k) && served(k) {
 			return true, true
 		}
 	}

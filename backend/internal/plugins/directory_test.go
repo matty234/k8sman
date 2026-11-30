@@ -164,7 +164,7 @@ func TestMigrateBundled(t *testing.T) {
 		m, _ := parseManifest([]byte(manifest))
 		sum := sha256.Sum256(data)
 		b, _ := json.Marshal(Index{GeneratedAt: time.Now(), Expires: time.Now().Add(IndexTTL), Plugins: []IndexEntry{{
-			ID: "demo", Name: "Demo", Version: m.Version, Permissions: m.Permissions, Kinds: []string{"example.com/Widget"},
+			ID: "demo", Name: "Demo", Version: m.Version, Permissions: m.Permissions, Kinds: []string{"example.com/Widget", "/Node"},
 			URL: "demo.tar.gz", SHA256: hex.EncodeToString(sum[:]), Size: int64(len(data))}}})
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch {
@@ -222,6 +222,14 @@ func TestMigrateBundled(t *testing.T) {
 		l := h.List(nil)
 		if len(l) != 1 || l[0].Source != SourceDirectory || !l[0].Active || !l[0].Consented || l[0].Version != "1.1.0" {
 			t.Fatalf("list = %+v", l)
+		}
+	})
+	t.Run("only built-in kinds served: not suggested", func(t *testing.T) {
+		_, d, st := setup(t, newer, false, false)
+		nodes := func(k string) bool { return k == "/Node" }
+		d.Migrate(ctx, nodes)
+		if s := d.State(ctx, IndexFresh, nodes); migrated(st) != settings.MigratedUnused || len(s.Suggested) != 0 {
+			t.Fatalf("migrated = %q, suggested = %+v", migrated(st), s.Suggested)
 		}
 	})
 	t.Run("turned off: nothing", func(t *testing.T) {
