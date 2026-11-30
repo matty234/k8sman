@@ -28,6 +28,7 @@ import '../resource_nav.dart' show kindIconWidget;
 import 'metadata_section.dart';
 import '../inspector/identity_strip.dart';
 import '../inspector/inspector.dart';
+import '../history/history_tab.dart';
 import 'owned_section.dart';
 import 'yaml_editor.dart';
 import '../keys.dart';
@@ -184,7 +185,7 @@ class _LiveObjectState extends State<_LiveObject> {
     final panel = panelFor(t.type, app);
     final ctx = obj == null ? null : PanelContext(object: obj, type: t.type, api: context.read<ApiClient>(), app: app);
     final extraTabs = ctx == null ? const <PanelTab>[] : [...panel.tabs(ctx), ...moduleInspectorTabs(ctx)];
-    final tabIds = ['Overview', for (final x in extraTabs) x.key, 'YAML', 'Events'];
+    final tabIds = ['Overview', for (final x in extraTabs) x.key, 'YAML', 'Events', 'History'];
     // A tab appearing later (a module's detection finishing) recreates the
     // controller; stay on the tab that was open rather than jump to Overview.
     final keptTab = _openTab?.gk == t.type.gk ? tabIds.indexOf(_openTab!.id) : -1;
@@ -232,7 +233,7 @@ class _LiveObjectState extends State<_LiveObject> {
             : DefaultTabController(
                 // Tab count can change between kinds; key forces a fresh controller.
                 key: ValueKey('${t.type.gk}-${extraTabs.length}'),
-                length: 3 + extraTabs.length,
+                length: 4 + extraTabs.length,
                 initialIndex: keptTab < 0 ? 0 : keptTab,
                 // Native-style: tabs switch instantly (no slide, no gliding indicator).
                 animationDuration: Duration.zero,
@@ -247,6 +248,7 @@ class _LiveObjectState extends State<_LiveObject> {
                       for (final x in extraTabs) Tab(height: 34, child: Row(children: [if (x.icon != null) ...[Icon(x.icon, size: 14), const SizedBox(width: 4)], Text(x.label), ?x.badge?.call(context, ctx!)])),
                       const Tab(text: 'YAML', height: 34),
                       const Tab(text: 'Events', height: 34),
+                      const Tab(text: 'History', height: 34),
                     ],
                   ),
                   Expanded(
@@ -276,6 +278,7 @@ class _LiveObjectState extends State<_LiveObject> {
                         child: YamlEditorTab(key: ValueKey('yaml-${ctx.uid}'), target: t, resourceVersion: dig<String>(obj, ['metadata', 'resourceVersion']) ?? '', editRequest: _editRequest),
                       ),
                       DiagnosticsContext(label: 'Events', child: SelectionArea(child: _EventsTab(namespace: t.namespace, uid: ctx.uid))),
+                      DiagnosticsContext(label: 'History', child: SelectionArea(child: HistoryTab(key: ValueKey('history-${t.type.gk}/${t.namespace}/${t.name}'), target: t))),
                     ])),
                   ),
                 ])),
@@ -300,7 +303,11 @@ class _LiveObjectState extends State<_LiveObject> {
     final req = app.takeDetailTab();
     if (req == null) return const SizedBox.shrink();
     if (req == DetailTab.edit) _editRequest++;
-    final index = req == DetailTab.overview ? 0 : 1 + extraTabs;
+    final index = switch (req) {
+      DetailTab.overview => 0,
+      DetailTab.history => 3 + extraTabs,
+      DetailTab.yaml || DetailTab.edit => 1 + extraTabs,
+    };
     final controller = DefaultTabController.of(context);
     if (controller.index != index) {
       WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? controller.index = index : null);

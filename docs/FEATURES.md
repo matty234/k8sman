@@ -185,6 +185,24 @@ Everything k8sman does, by area. The [README](../README.md) has the tour.
   then offers to open what it made. When objects already exist you can retry
   with server-side apply. Read-only contexts get a read-only editor.
 - An Events tab, and header actions for the kind.
+- A **History** tab on every kind: what changed while k8sman was watching,
+  newest first. Each change has its time, who made it (the field manager
+  from managedFields, e.g. `kubectl-client-side-apply`, `argocd-controller`,
+  `kubelet`), one-line summaries ("image web:1.4 → web:1.5", "replicas 3 →
+  0", "label team added", "Ready True → False (CrashLoopBackOff)") and the
+  changed fields as a YAML diff when expanded. A Deployment (or any
+  namespaced owner) interleaves the changes of what it controls, its
+  ReplicaSets and their Pods, each marked with its object, so a rollout
+  that broke things shows up in place (**Owned objects** turns them off).
+  Only kinds k8sman is already watching are recorded (tables, pages and
+  the inspector's own watch; nothing is started for history), from when
+  the watch started ("Recording since 14:02"), in memory, and forgotten on
+  a context switch or quit. Noise is left out: resourceVersion,
+  managedFields, generation bumps, heartbeats and other timestamps,
+  condition messages, last-applied-configuration, and Events, Leases and
+  endpoints altogether. Secrets show only which keys were added, removed or
+  changed, never values; ConfigMaps and Secrets watched by a table (which
+  keeps value sizes, not values) detect a changed value by its size.
 - Panels by kind:
   - **Pod**: why it isn't ready, containers, probes, env references, volumes,
     scheduling, QoS, usage, and history charts with Prometheus.
@@ -351,6 +369,11 @@ Everything k8sman does, by area. The [README](../README.md) has the tour.
   slower sources (other workload kinds, nodes, alerts, Argo CD, ...) show
   placeholders in their tiles and sections, never "All healthy", and fill
   in within a few seconds.
+- **Changes** (under More, `:changes`, ⌘K "Changes"): the recent changes
+  across the cluster, or the page's own namespace scope, newest first,
+  with the same summaries, managers and diffs as the inspector's History
+  tab, and chips to narrow to some kinds. It says which kinds are being
+  recorded and since when. An entry opens its object at its History tab.
 - **Alerts** (in the bottom dock): Alertmanager alerts, silences (create,
   expire, "why is this silenced?") and runbook links.
 - **Nodes**: the one home for nodes (the sidebar has no separate Node

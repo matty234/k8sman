@@ -23,7 +23,8 @@ and logs, terminals, port-forwards, Argo CD, Helm and security in one window.
   in over watches. Columns are jq expressions you edit with a live preview.
 - **An inspector that explains why.** k8sman doesn't just print `0/1 ready`. It
   tells you the container crash-looped 7 times with exit code 1, shows the
-  termination message, and links you to the previous instance's logs.
+  termination message, and links you to the previous instance's logs. Its
+  History tab shows what changed in the run-up, and who changed it.
 - **Logs, terminals, alerts and port-forwards in one place.** A bottom dock
   holds alerts and tabs for logs and shells, including a local shell whose
   `kubectl` follows the cluster on screen. Port-forwards survive pod restarts
