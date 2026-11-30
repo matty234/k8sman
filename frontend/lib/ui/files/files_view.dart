@@ -820,21 +820,29 @@ class _Breadcrumbs extends StatelessWidget {
             border: Border.all(color: AppColors.of(context).separator),
             borderRadius: BorderRadius.circular(5),
           ),
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            reverse: true, // keep the deepest part in view
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  seg('/', '/', last: parts.isEmpty),
-                  for (var i = 0; i < parts.length; i++) ...[
-                    if (i > 0) Text('/', style: mono.copyWith(color: theme.hintColor)),
-                    seg(parts[i], '/${parts.sublist(0, i + 1).join('/')}', last: i == parts.length - 1),
-                  ],
-                ],
+          // Reversed so a long path keeps its deepest part in view; the
+          // min width + left alignment keeps a short path at the start.
+          child: LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              reverse: true,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minWidth: constraints.maxWidth),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      seg('/', '/', last: parts.isEmpty),
+                      for (var i = 0; i < parts.length; i++) ...[
+                        if (i > 0) Text('/', style: mono.copyWith(color: theme.hintColor)),
+                        seg(parts[i], '/${parts.sublist(0, i + 1).join('/')}', last: i == parts.length - 1),
+                      ],
+                    ],
+                  ),
+                ),
               ),
-            ],
+            ),
           ),
         ),
       ),
