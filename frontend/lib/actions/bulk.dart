@@ -182,7 +182,9 @@ class BulkProgress {
 
 /// Confirms once (listing the objects and naming the context), then runs
 /// [action] on [targets], [concurrency] at a time. Progress goes to
-/// [progress] (if given) and a snackbar; failures are listed in a dialog
+/// [onProgress] (if given; null when done) and a snackbar. The run can
+/// outlive the caller's widget, so [onProgress] must check it's still
+/// mounted; failures are listed in a dialog
 /// whose text can be copied. Returns null if cancelled.
 Future<BulkResult?> runBulkAction(
   BuildContext context, {
@@ -191,7 +193,7 @@ Future<BulkResult?> runBulkAction(
   required List<BulkTarget> targets,
   required BulkAction action,
   int concurrency = 4,
-  ValueNotifier<BulkProgress?>? progress,
+  void Function(BulkProgress?)? onProgress,
 }) async {
   if (targets.isEmpty || app.readOnly) return null;
   final n = targets.length;
@@ -223,8 +225,10 @@ Future<BulkResult?> runBulkAction(
   if (choice.value.force) action = action.withBody({...action.body, 'gracePeriodSeconds': 0});
 
   final messenger = ScaffoldMessenger.maybeOf(context);
-  final notifier = progress ?? ValueNotifier<BulkProgress?>(null);
-  notifier.value = BulkProgress(action.doing, 0, n);
+  // Owned here, not by the caller: the caller's widget may be disposed
+  // (e.g. the table swapped out) while workers are still reporting.
+  final notifier = ValueNotifier<BulkProgress?>(BulkProgress(action.doing, 0, n));
+  onProgress?.call(notifier.value);
   // The progress toast must be the one showing, not queued behind others:
   // only the showing toast can be removed, so a queued one would surface
   // after the run and sit there. Toasts shown during the run queue behind it.
@@ -260,6 +264,7 @@ Future<BulkResult?> runBulkAction(
       }
       finished++;
       notifier.value = BulkProgress(action.doing, finished, n);
+      onProgress?.call(notifier.value);
     }
   }
 
@@ -268,8 +273,8 @@ Future<BulkResult?> runBulkAction(
   // remove it if it's still up (something may have dismissed it, and then
   // the current toast is someone else's).
   if (progressShowing) messenger?.removeCurrentSnackBar();
-  notifier.value = null;
-  if (progress == null) notifier.dispose();
+  notifier.dispose();
+  onProgress?.call(null);
   // Keep the input order in the summary.
   failed.sort((a, b) => targets.indexOf(a.$1).compareTo(targets.indexOf(b.$1)));
   final result = BulkResult(succeeded, failed);

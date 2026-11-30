@@ -485,7 +485,9 @@ class _TableBodyState extends State<_TableBody> {
       app: context.read<AppState>(),
       targets: [for (final r in rows) BulkTarget.fromRow(tc.type, r)],
       action: action,
-      progress: _bulkProgress,
+      onProgress: (p) {
+        if (mounted) _bulkProgress.value = p;
+      },
     );
   }
 
