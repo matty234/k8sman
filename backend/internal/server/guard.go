@@ -186,6 +186,8 @@ func allowedContentType(r *http.Request) bool {
 		return true
 	case "application/yaml", "application/x-yaml", "text/yaml":
 		return yamlBodies[r.Method+" "+r.URL.Path]
+	case "application/x-tar": // file browser uploads (files.go)
+		return r.Method+" "+r.URL.Path == "POST /api/files/upload"
 	}
 	return false
 }
