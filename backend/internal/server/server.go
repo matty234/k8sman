@@ -114,6 +114,7 @@ func New(mgr *cluster.Manager, store *columns.Store, pf *portforward.Manager, op
 	s.appearanceRoutes()
 	s.execRoutes()
 	s.nodeShellRoutes()
+	s.filesRoutes()
 	s.vmConsoleRoutes()
 	s.vmExportRoutes()
 	s.localShellRoutes()

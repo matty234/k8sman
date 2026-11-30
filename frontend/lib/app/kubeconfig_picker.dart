@@ -54,6 +54,20 @@ class NativeFiles {
     }
   }
 
+  /// Shows an open panel for one or more files (file browser uploads);
+  /// returns their paths (empty when cancelled).
+  static Future<List<String>> chooseFiles({String confirm = 'Upload'}) async {
+    if (_windows || _linux) {
+      final files = await FileSelectorPlatform.instance.openFiles(confirmButtonText: confirm);
+      return [for (final f in files) f.path];
+    }
+    try {
+      return [...?await _channel.invokeListMethod<String>('chooseFiles', {'prompt': confirm})];
+    } on MissingPluginException {
+      return const [];
+    }
+  }
+
   static const _yaml = XTypeGroup(label: 'YAML', extensions: ['yaml', 'yml']);
 
   /// Shows an open panel for a `.yaml` / `.yml` file; returns the chosen path.

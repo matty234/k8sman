@@ -439,6 +439,8 @@ type DebugContainerRequest struct {
 	Pod             string `json:"pod"`
 	TargetContainer string `json:"targetContainer"`
 	Image           string `json:"image"`
+	// ptrace adds CAP_SYS_PTRACE (the file browser's debug containers).
+	ptrace bool
 }
 
 const defaultDebugImage = "busybox:1.36"
@@ -514,6 +516,10 @@ func (s *Server) addDebugContainer(ctx context.Context, c *cluster.Clients, req 
 		},
 		TargetContainerName: req.TargetContainer,
 	})
+	if req.ptrace {
+		last := &pod.Spec.EphemeralContainers[len(pod.Spec.EphemeralContainers)-1]
+		last.SecurityContext = &corev1.SecurityContext{Capabilities: &corev1.Capabilities{Add: []corev1.Capability{"SYS_PTRACE"}}}
+	}
 	if _, err := pods.UpdateEphemeralContainers(ctx, req.Pod, pod, metav1.UpdateOptions{}); err != nil {
 		return "", err
 	}

@@ -9,6 +9,7 @@ import '../../gpu/gpu_sections.dart';
 import '../../prometheus/metric_history_chart.dart';
 import '../../metrics/network_usage.dart';
 import '../../ui/logs/open_logs.dart';
+import '../../ui/files/open_files.dart';
 import '../../ui/terminal/open_terminal.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets/common.dart';
@@ -68,6 +69,7 @@ class PodPanel extends ResourcePanel {
       quiet: quiet,
       onViewLogs: (context, previous) => openPodLogs(context, ctx.object, container: c.name, previous: previous),
       onOpenTerminal: ctx.app.readOnly ? null : (context) => openPodTerminal(context, ctx.object, container: c.name),
+      onBrowseFiles: ctx.app.readOnly ? null : (context) => openPodFiles(context, ctx.object, container: c.name),
       miniUsage: c.isRunning ? ContainerMiniUsage(pod: ctx.object, container: c.name, spec: c.spec) : null,
       volumes: volumes,
       portAction: forward(c),
@@ -217,7 +219,7 @@ class PodPanel extends ResourcePanel {
   /// Logs open in the bottom dock (not a sidebar tab) so they keep
   /// streaming while the user navigates.
   @override
-  List<ResourceAction> actions(PanelContext ctx) => [podLogsAction(ctx), podTerminalAction(ctx)];
+  List<ResourceAction> actions(PanelContext ctx) => [podLogsAction(ctx), podTerminalAction(ctx), podFilesAction(ctx)];
 
   static String _containerCounts(List<PodContainer> cs) {
     final counts = <ContainerKind, int>{};

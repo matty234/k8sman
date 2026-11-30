@@ -374,6 +374,22 @@ Everything k8sman does, by area. The [README](../README.md) has the tour.
   quit before cleaning up, the next node shell you confirm deletes any such
   pod that no open tab owns. "Copy kubectl command" offers the equivalent
   `kubectl debug node/…`.
+- File browser: **Browse files** on a pod (row menu, inspector, a container's
+  row in the Pod panel, a terminal's **⋯**, or the palette) opens a
+  `pod/container` tab with a path bar (click a segment, or ⌘L to type a
+  path), back / forward / up, a filter and a sortable list (name, size,
+  modified, mode, owner; folders first, symlinks with their target). Click a
+  file to preview it (the first 512 KiB as text, or "binary, N bytes");
+  double-click a folder to enter it. Download saves one file as is, or a
+  folder or several items as one `.tar`; **Upload** sends files or a folder
+  (as a tar stream, names checked so nothing lands outside the folder);
+  plus New folder, Rename and Delete (`rm -r`, confirmed). Transfers show
+  bytes so far and can be cancelled. It works over exec, so it is
+  unavailable on read-only contexts and says why. A container without a
+  shell (distroless) can be browsed **via a debug container** (badge in the
+  path bar): an ephemeral container sharing its process namespace reads its
+  files at `/proc/<pid>/root`; an existing one is reused. Drag and drop from
+  Finder/Explorer isn't supported yet.
 - Local shells (macOS and Linux): **+** opens your login shell on this
   machine. Its `KUBECONFIG` puts a context-only file in front of your
   kubeconfig, so `kubectl` and friends target the context on screen while

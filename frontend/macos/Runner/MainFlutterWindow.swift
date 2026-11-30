@@ -121,6 +121,9 @@ class MainFlutterWindow: NSWindow {
       case "chooseDirectory":
         let args = call.arguments as? [String: Any]
         self?.chooseDirectory(prompt: args?["prompt"] as? String ?? "Choose", result: result)
+      case "chooseFiles":
+        let args = call.arguments as? [String: Any]
+        self?.chooseFiles(prompt: args?["prompt"] as? String ?? "Choose", result: result)
       case "saveYaml":
         let args = call.arguments as? [String: Any]
         self?.saveYaml(
@@ -249,6 +252,19 @@ class MainFlutterWindow: NSWindow {
     }
   }
 
+  /// Open panel for several files (file browser uploads); returns their paths.
+  private func chooseFiles(prompt: String, result: @escaping FlutterResult) {
+    let panel = NSOpenPanel()
+    panel.title = "Choose files"
+    panel.prompt = prompt
+    panel.canChooseFiles = true
+    panel.canChooseDirectories = false
+    panel.allowsMultipleSelection = true
+    panel.beginSheetModal(for: self) { response in
+      result(response == .OK ? panel.urls.map { $0.path } : [String]())
+    }
+  }
+
   private func chooseYaml(result: @escaping FlutterResult) {
     let panel = NSOpenPanel()
     panel.title = "Choose a YAML file"
@@ -269,7 +285,7 @@ class MainFlutterWindow: NSWindow {
     panel.title = prompt
     panel.prompt = prompt
     panel.nameFieldStringValue = suggestedName
-    panel.allowedFileTypes = extensions
+    panel.allowedFileTypes = extensions.isEmpty ? nil : extensions  // empty: any (file browser downloads)
     panel.canCreateDirectories = true
     panel.beginSheetModal(for: self) { response in
       result(response == .OK ? panel.url?.path : nil)
