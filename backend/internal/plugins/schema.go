@@ -130,7 +130,7 @@ func schemaField() map[string]map[string]any {
 		"Column.type":          enum(columnTypes),
 		"Section.icon":         enum(Icons),
 		"Block.type":           enum(blockTypes),
-		"Block.format":         enum(barFormats),
+		"Block.format":         enum(unionOf(barFormats, chartFormats)),
 		"Block.language":       enum(codeLanguages),
 		"Block.severity":       enum(messageSeverity),
 		"Block.title":          {"description": "message: a heading; a warning or error with one is a callout titled with it."},
@@ -175,7 +175,30 @@ func schemaField() map[string]map[string]any {
 		"SubresourceRead.group":   {"description": "The API group serving it (default: the object's), e.g. subresources.kubevirt.io."},
 		"SubresourceRead.version": {"description": "Its API version (default: the object's)."},
 		"SubresourceRead.when":    {"description": "bool: make the call only when true (e.g. the VMI is running). Can't read now, related, metrics or subresources."},
+		// The chart block, since 0.2.26.
+		"Block.label": {"description": "bar: the text beside the bar; chart: the chart's title."},
+		"Block.series": {"maxItems": chartSeriesLimit, "description": "chart: the PromQL range queries it draws (since 0.2.26: needs permissions.prometheus and minAppVersion 0.2.26). " +
+			"format: number (default), percent (a 0–1 ratio), bytes, bytesPerSecond or cores."},
+		"Block.events":          {"description": "chart: mark the object's events on the time axis."},
+		"Block.max":             {"description": "bar: a number, the bar's full length; chart: a number, drawn as a faint ceiling line (e.g. a VM's memory)."},
+		"ChartSeries.label":     {"description": "Names the series (legend, \"now\" readout); default the chart's label."},
+		"ChartSeries.labelFrom": {"pattern": identRe.String(), "description": "A label of the result whose value names each series (after label, when both are set), for a query returning several."},
+		"ChartSeries.query":     {"description": "string: the PromQL range query. May read rateWindow (\"2m\" for a 1h window: at least 4 steps and 2m), object, ns, context and variables; not now, related or metrics."},
+		"ChartSeries.metric":    {"pattern": identRe.String(), "description": "One of the kind's metrics: its query (and instance), run as a range query."},
+		"ChartSeries.instance":  {"description": "The Prometheus instance (namespace/name or name; default: the default one)."},
+		"ChartSeries.style":     map[string]any{"enum": chartStyles, "description": "data (default): a series of the chart; line or dashed: a reference line (a limit, a request), drawn faint and left out of the readout."},
 	}
+}
+
+// unionOf is a's values, then b's that a lacks.
+func unionOf(a, b []string) []string {
+	out := slices.Clone(a)
+	for _, x := range b {
+		if !slices.Contains(out, x) {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // JSONSchema is plugin.yaml's JSON Schema (draft 2020-12).
@@ -266,6 +289,8 @@ func (g *schemaGen) object(t reflect.Type) map[string]any {
 		out["required"] = req
 	}
 	switch t.Name() {
+	case "ChartSeries":
+		out["oneOf"] = []any{map[string]any{"required": []string{"query"}}, map[string]any{"required": []string{"metric"}}}
 	case "Action":
 		var one []any
 		for _, k := range []string{"shell", "patch", "subresource", "create"} {

@@ -70,6 +70,8 @@ type kindProgs struct {
 	actions  []actProg
 	alerts   []alertProg
 	status   []statusProg
+	// charts are the chart blocks of the panel and tabs, in order.
+	charts []*chartProg
 	// panelNeeds and actionNeeds are the related objects (and, for
 	// panels, metrics) their expressions read, so only those are looked up.
 	panelRelated, panelMetrics, actionRelated refSet
@@ -108,6 +110,9 @@ type blockProg struct {
 	// ("0.value", "0.link", "0.when", "0.text", "0.severity"); table
 	// columns as "col.0.value", "col.0.link", "col.0.severity".
 	progs map[string]*program
+	// chart is a chart block's series (evaluated when its data is asked
+	// for, not with the panel).
+	chart *chartProg
 }
 
 type actProg struct {
@@ -162,6 +167,8 @@ type compiler struct {
 	row   *cel.Env
 	item  *cel.Env
 	input *cel.Env
+	// chart is base with rateWindow, for chart queries (made on first use).
+	chart *cel.Env
 	diags []Diag
 	known map[string]bool // variable names of the kind entry
 	kp    *kindProgs
@@ -685,6 +692,9 @@ func (c *compiler) compileBlock(b *Block) blockProg {
 	case "bar":
 		set("value", b.Value, c.base, nil)
 		set("max", b.Max, c.base, nil)
+	case "chart":
+		set("max", b.Max, c.base, nil)
+		bp.chart = c.compileChart(b)
 	case "code", "json", "settings":
 		set("value", b.Value, c.base, nil)
 	case "message":

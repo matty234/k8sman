@@ -53,6 +53,10 @@ type FixtureConfig struct {
 	// "<subresource>": the JSON the call returns. Without an answer the call
 	// fails, as it does without a guest agent.
 	Subresources map[string]any `yaml:"subresources"`
+	// Ranges answers chart range queries (since 0.2.26), by query string
+	// (with rateWindow as for a 1h window: 2m). A query without an answer
+	// here draws its metrics answer as a flat line.
+	Ranges map[string][]RangeAnswer `yaml:"ranges"`
 }
 
 // FixtureResult is one fixture's outcome.
@@ -259,7 +263,7 @@ func renderFixture(p *Plugin, cfg FixtureConfig, path string) ([]byte, error) {
 	if p.m.Kinds[key] == nil && p.m.Kinds["*"] == nil {
 		return nil, fmt.Errorf("%s: the plugin has nothing for %s", filepath.Base(path), key)
 	}
-	env := Env{Context: cfg.Context, Now: cfg.Now, Lookup: &fixtureLookup{objs: objs, metrics: cfg.Metrics, subresources: cfg.Subresources}}
+	env := Env{Context: cfg.Context, Now: cfg.Now, Lookup: &fixtureLookup{objs: objs, metrics: cfg.Metrics, subresources: cfg.Subresources, ranges: cfg.Ranges}}
 	ns, _ := nestedString(subject, "metadata", "namespace")
 	name, _ := nestedString(subject, "metadata", "name")
 	snap := snapshot{Object: key + " " + strings.TrimPrefix(ns+"/"+name, "/")}
@@ -291,6 +295,12 @@ func renderFixture(p *Plugin, cfg FixtureConfig, path string) ([]byte, error) {
 			delete(m, "name")
 		}
 		snap.Panel = v
+		// Chart blocks: what their queries draw over the last hour.
+		eachBlock(v, func(b map[string]any) {
+			if ref, ok := b["chart"].(string); ok && b["type"] == "chart" {
+				b["data"] = p.chartSummary(env, rt, subject, ref)
+			}
+		})
 	}
 
 	if cfg.ReadOnly {
@@ -395,6 +405,29 @@ type fixtureLookup struct {
 	objs         []map[string]any
 	metrics      map[string][]Sample
 	subresources map[string]any
+	ranges       map[string][]RangeAnswer
+}
+
+// eachBlock calls f with each block of a plain panel (sections and tabs).
+func eachBlock(panel any, f func(map[string]any)) {
+	m, _ := panel.(map[string]any)
+	secs, _ := m["sections"].([]any)
+	tabs, _ := m["tabs"].([]any)
+	for _, t := range tabs {
+		if tm, ok := t.(map[string]any); ok {
+			more, _ := tm["sections"].([]any)
+			secs = append(secs, more...)
+		}
+	}
+	for _, s := range secs {
+		sm, _ := s.(map[string]any)
+		blocks, _ := sm["blocks"].([]any)
+		for _, b := range blocks {
+			if bm, ok := b.(map[string]any); ok {
+				f(bm)
+			}
+		}
+	}
 }
 
 func (f *fixtureLookup) List(_ context.Context, kindKey, ns, labelSelector, name string) ([]map[string]any, error) {
