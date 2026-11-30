@@ -348,7 +348,7 @@ class _FindingsState extends State<_Findings> {
     if (rules == null || !mounted) return;
     final at = DateTime.now().toUtc().toIso8601String();
     await _change(() => _api.addIgnores([
-          for (final r in rules) SecIgnoreRule(check: r.check, namespace: r.namespace, kind: r.kind, name: r.name, reason: r.reason, at: at),
+          for (final r in rules) r.withAt(at),
         ]));
   }
 

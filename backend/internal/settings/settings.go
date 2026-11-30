@@ -399,12 +399,37 @@ func Open(path string) (*Store, error) {
 		st.s = Settings{}
 		return st, fmt.Errorf("parse %s: %w", path, err)
 	}
-	if st.s.migrateArgoCD() {
+	if m1, m2 := st.s.migrateArgoCD(), st.s.migrateImageIgnores(); m1 || m2 {
 		// A failed write is fine: the migrated settings are in memory and
 		// the next save writes them.
 		_ = st.write(st.s)
 	}
 	return st, nil
+}
+
+// migrateImageIgnores drops the object rules for vulnerable images that
+// aren't pinned to the CVEs they accepted (IgnoreRule.Finding): from
+// before pinning, they hid an image's finding whatever new CVEs turned up.
+// The app pins every such rule it makes now, so this only ever drops old
+// ones. Rules for the check in a namespace or everywhere are kept: those
+// are meant to be broad. Reports whether anything changed.
+func (s *Settings) migrateImageIgnores() bool {
+	changed := false
+	for c, rules := range s.SecurityIgnores {
+		kept := slices.DeleteFunc(slices.Clone(rules), func(r security.IgnoreRule) bool {
+			return r.Check == "images.vulnerable" && r.Kind != "" && r.Finding == ""
+		})
+		if len(kept) == len(rules) {
+			continue
+		}
+		changed = true
+		if len(kept) == 0 {
+			delete(s.SecurityIgnores, c)
+		} else {
+			s.SecurityIgnores[c] = kept
+		}
+	}
+	return changed
 }
 
 // migrateArgoCD moves the legacy ArgoCDTokens / ArgoCDUseCLI values into

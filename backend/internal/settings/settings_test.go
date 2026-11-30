@@ -71,3 +71,24 @@ func TestAutoReadOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenDropsUnpinnedImageIgnores(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	os.WriteFile(path, []byte(`{"securityIgnores":{"a":[
+		{"check":"images.vulnerable","namespace":"n","kind":"Deployment","name":"web"},
+		{"check":"images.vulnerable","namespace":"n","kind":"Deployment","name":"web","finding":"images.vulnerable/nginx","accepted":["CVE-1"]},
+		{"check":"images.vulnerable","namespace":"n"},
+		{"check":"rbac.wildcard","namespace":"n","kind":"Role","name":"r"}
+	],"b":[{"check":"images.vulnerable","kind":"Pod","name":"p"}]}}`), 0o600)
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := st.SecurityIgnores("a")
+	if len(got) != 3 || got[0].Finding == "" || got[1].Kind != "" || got[2].Check != "rbac.wildcard" || len(st.SecurityIgnores("b")) != 0 {
+		t.Errorf("a=%+v b=%+v", got, st.SecurityIgnores("b"))
+	}
+	if b, _ := os.ReadFile(path); strings.Contains(string(b), `"b"`) {
+		t.Errorf("not written back: %s", b)
+	}
+}

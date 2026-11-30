@@ -220,7 +220,7 @@ class _SecurityViewState extends State<SecurityView> {
     if (data == null) return;
     final rules = await showIgnoreDialog(context, f, data.findings);
     if (rules == null || !mounted) return;
-    await _changeIgnores(() => source.addIgnores([for (final r in rules) SecIgnoreRule(check: r.check, namespace: r.namespace, kind: r.kind, name: r.name, reason: r.reason, at: DateTime.now().toUtc().toIso8601String())]));
+    await _changeIgnores(() => source.addIgnores([for (final r in rules) r.withAt(DateTime.now().toUtc().toIso8601String())]));
   }
 
   Future<void> _ignoreSelected(List<SecFinding> picked) async {
@@ -229,7 +229,7 @@ class _SecurityViewState extends State<SecurityView> {
     final rules = await showBulkIgnoreDialog(context, picked, data.findings);
     if (rules == null || !mounted) return;
     final at = DateTime.now().toUtc().toIso8601String();
-    await _changeIgnores(() => source.addIgnores([for (final r in rules) SecIgnoreRule(check: r.check, namespace: r.namespace, kind: r.kind, name: r.name, reason: r.reason, at: at)]));
+    await _changeIgnores(() => source.addIgnores([for (final r in rules) r.withAt(at)]));
     if (mounted) setState(_selected.clear);
   }
 

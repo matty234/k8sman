@@ -30,6 +30,7 @@ type secFinding struct {
 	ID, Check, Severity, Category, Title, Detail, Remediation, Namespace string
 	Objects                                                              []secRef
 	Checks                                                               []string
+	Fingerprint                                                          []string
 }
 
 type secIgnored struct {
@@ -38,13 +39,15 @@ type secIgnored struct {
 }
 
 type secRule struct {
-	Check     string `json:"check"`
-	Namespace string `json:"namespace,omitempty"`
-	Kind      string `json:"kind,omitempty"`
-	Name      string `json:"name,omitempty"`
-	Reason    string `json:"reason,omitempty"`
-	At        string `json:"at,omitempty"`
-	By        string `json:"by,omitempty"`
+	Check     string   `json:"check"`
+	Namespace string   `json:"namespace,omitempty"`
+	Kind      string   `json:"kind,omitempty"`
+	Name      string   `json:"name,omitempty"`
+	Reason    string   `json:"reason,omitempty"`
+	At        string   `json:"at,omitempty"`
+	By        string   `json:"by,omitempty"`
+	Finding   string   `json:"finding,omitempty"`
+	Accepted  []string `json:"accepted,omitempty"`
 }
 
 func (r secRule) scope() string {
@@ -281,7 +284,12 @@ func ignoreRules(f secFinding, scope, reason string) ([]secRule, error) {
 		}
 		var rs []secRule
 		for _, o := range f.Objects {
-			rs = append(rs, secRule{Check: f.Check, Namespace: o.Namespace, Kind: o.Kind, Name: o.Name, Reason: reason})
+			r := secRule{Check: f.Check, Namespace: o.Namespace, Kind: o.Kind, Name: o.Name, Reason: reason}
+			if len(f.Fingerprint) > 0 {
+				// Pinned to what's accepted now, so a new CVE brings it back.
+				r.Finding, r.Accepted = f.ID, f.Fingerprint
+			}
+			rs = append(rs, r)
 		}
 		return rs, nil
 	case "namespace":
