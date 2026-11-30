@@ -322,6 +322,20 @@ Everything k8sman does, by area. The [README](../README.md) has the tour.
   VirtualMachineInstance opens its console in a terminal tab (no `virtctl`;
   `WS /api/vm-console`). Refused on read-only contexts.
 - An ephemeral debug container for distroless images that have no shell.
+- **Node shell…** (Node ⋮ menu, inspector header, row menu, ⌘K "Node Shell…"
+  with a node open; hidden on read-only contexts and for Windows nodes) is
+  `kubectl debug node/<n> -it --profile=sysadmin`: after a confirmation that
+  names the context, it creates a privileged pod on the node in a namespace
+  you choose (default `default`) with host PID/network/IPC and the node's
+  root filesystem at `/host`, and opens a terminal tab in it. Options: the
+  image (default `busybox:1.37`, kept for the session) and **chroot into
+  /host** (on by default; falls back to the image's `sh` when the host has no
+  shell). The pod is deleted when the shell exits or the tab closes, has a
+  12h deadline as a safety net, and is labelled
+  `app.kubernetes.io/managed-by=k8sman`, `k8sman.dev/node-debug=<node>`. If k8sman
+  quit before cleaning up, the next node shell you confirm deletes any such
+  pod that no open tab owns. "Copy kubectl command" offers the equivalent
+  `kubectl debug node/…`.
 - Local shells (macOS and Linux): **+** opens your login shell on this
   machine. Its `KUBECONFIG` puts a context-only file in front of your
   kubeconfig, so `kubectl` and friends target the context on screen while
@@ -374,7 +388,7 @@ Everything k8sman does, by area. The [README](../README.md) has the tour.
   limit or request; **Show all N** past 15; click one to inspect it. The
   list shows as soon as nodes and pods are listed; usage from metrics-server
   fills in after, with placeholders of the same size until it does. Nodes
-  also have cordon/uncordon and **drain** in their ⋮ menu. Drain works like `kubectl drain
+  also have cordon/uncordon, **Node shell…** (see Bottom dock) and **drain** in their ⋮ menu. Drain works like `kubectl drain
   --ignore-daemonsets`. It first shows the pods it will evict, what it skips
   (DaemonSet and mirror pods), and anything blocking it. Options cover
   emptyDir data and pods without a controller. Evictions respect
@@ -450,8 +464,8 @@ Everything k8sman does, by area. The [README](../README.md) has the tour.
 ## Actions
 
 - Scale, restart, pause and resume rollouts, roll back Deployments, suspend
-  and resume Jobs and CronJobs, run a CronJob now, cordon and uncordon, delete,
-  and edit YAML.
+  and resume Jobs and CronJobs, run a CronJob now, cordon and uncordon, open a
+  node shell, delete, and edit YAML.
 - The delete dialog has a collapsed **Advanced** section, nothing ticked by
   default. **Force (no grace period)** (pods only, also in bulk delete) sets
   `gracePeriodSeconds=0`; **Remove finalizers** (only when the object is already
@@ -465,7 +479,7 @@ Everything k8sman does, by area. The [README](../README.md) has the tour.
   Contexts that aren't local (kind, k3d, minikube, Docker Desktop, …) get an
   extra warning.
 - Read-only contexts: click the lock next to the context name to block edits,
-  deletes, scaling, Helm changes and exec on that context. Contexts whose
+  deletes, scaling, Helm changes, exec and node shells on that context. Contexts whose
   names look like production (`prod`, `production`, `prd`) start locked.
   `--read-only` locks every context. The UI hides those controls.
 

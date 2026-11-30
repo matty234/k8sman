@@ -6,6 +6,7 @@ import '../state/app_state.dart';
 import '../state/log_dock.dart' show defaultLogContainer;
 import '../util/k8s.dart';
 import '../util/kubectl.dart';
+import 'nodes/node_shell.dart' show NodeShellSettings;
 import 'widgets/common.dart' show copyToClipboard;
 import 'widgets/context_menu.dart';
 
@@ -58,6 +59,7 @@ Future<void> showKubectlMenu(
         item('kubectl logs -f', env.logs(refs.single, container: c)),
         item('kubectl exec -it', env.exec(refs.single, container: c)),
       ],
+      if (single && type.gk == '/Node') item('kubectl debug node -it', env.debugNode(refs.single.name, image: NodeShellSettings.image)),
       if (kubectlRolloutKinds.contains(type.gk)) ...[
         item('kubectl rollout restart', env.rolloutRestart(type, refs)),
         item('kubectl rollout status', env.rolloutStatus(type, refs)),

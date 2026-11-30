@@ -14,6 +14,7 @@ import '../panels/panel.dart';
 import '../state/app_state.dart';
 import '../ui/editor/resource_editor_screen.dart';
 import '../ui/nodes/drain_dialog.dart';
+import '../ui/nodes/node_shell.dart';
 import '../ui/theme.dart';
 import '../util/k8s.dart';
 import '../ui/widgets/dialogs.dart';
@@ -395,6 +396,7 @@ List<ResourceAction> standardActions(PanelContext ctx) {
     out.add(cordoned
         ? simple('uncordon', 'Uncordon', Icons.lock_open, 'Uncordon node $name?')
         : simple('cordon', 'Cordon', Icons.block, 'Cordon node $name?', message: 'New pods will not be scheduled here. Existing pods keep running.', destructive: true));
+    if (!nodeIsWindows(ctx.object)) out.add(nodeShellAction(ctx));
     out.add(ResourceAction(id: 'drain', label: 'Drain…', icon: Icons.move_down, destructive: true, run: (c) => showDrainDialog(c, name)));
   }
   if (gk == '/Pod' && ownerRefs(ctx.object).isNotEmpty) {
