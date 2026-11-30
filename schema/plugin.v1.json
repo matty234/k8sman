@@ -308,6 +308,31 @@
           "if": {
             "properties": {
               "type": {
+                "const": "chart"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "propertyNames": {
+              "enum": [
+                "type",
+                "when",
+                "label",
+                "series",
+                "max",
+                "format",
+                "events"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "chips"
               }
             },
@@ -537,12 +562,18 @@
         "empty": {
           "type": "string"
         },
+        "events": {
+          "description": "chart: mark the object's events on the time axis.",
+          "type": "boolean"
+        },
         "format": {
           "enum": [
             "number",
             "quantity",
             "bytes",
-            "percent"
+            "percent",
+            "bytesPerSecond",
+            "cores"
           ],
           "type": "string"
         },
@@ -563,6 +594,7 @@
           ]
         },
         "label": {
+          "description": "bar: the text beside the bar; chart: the chart's title.",
           "type": "string"
         },
         "language": {
@@ -579,12 +611,20 @@
           "type": "integer"
         },
         "max": {
-          "description": "CEL expression.",
+          "description": "CEL expression. bar: a number, the bar's full length; chart: a number, drawn as a faint ceiling line (e.g. a VM's memory).",
           "type": "string"
         },
         "rows": {
           "description": "CEL expression.",
           "type": "string"
+        },
+        "series": {
+          "description": "chart: the PromQL range queries it draws (since 0.2.26: needs permissions.prometheus and minAppVersion 0.2.26). format: number (default), percent (a 0–1 ratio), bytes, bytesPerSecond or cores.",
+          "items": {
+            "$ref": "#/$defs/ChartSeries"
+          },
+          "maxItems": 10,
+          "type": "array"
         },
         "severity": {
           "enum": [
@@ -609,6 +649,7 @@
           "enum": [
             "badges",
             "bar",
+            "chart",
             "chips",
             "code",
             "conditions",
@@ -633,6 +674,55 @@
       "required": [
         "type"
       ],
+      "type": "object"
+    },
+    "ChartSeries": {
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "query"
+          ]
+        },
+        {
+          "required": [
+            "metric"
+          ]
+        }
+      ],
+      "properties": {
+        "instance": {
+          "description": "The Prometheus instance (namespace/name or name; default: the default one).",
+          "type": "string"
+        },
+        "label": {
+          "description": "Names the series (legend, \"now\" readout); default the chart's label.",
+          "type": "string"
+        },
+        "labelFrom": {
+          "description": "A label of the result whose value names each series (after label, when both are set), for a query returning several.",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "type": "string"
+        },
+        "metric": {
+          "description": "One of the kind's metrics: its query (and instance), run as a range query.",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "type": "string"
+        },
+        "query": {
+          "description": "CEL expression. string: the PromQL range query. May read rateWindow (\"2m\" for a 1h window: at least 4 steps and 2m), object, ns, context and variables; not now, related or metrics.",
+          "type": "string"
+        },
+        "style": {
+          "description": "data (default): a series of the chart; line or dashed: a reference line (a limit, a request), drawn faint and left out of the readout.",
+          "enum": [
+            "data",
+            "line",
+            "dashed"
+          ],
+          "type": "string"
+        }
+      },
       "type": "object"
     },
     "Column": {

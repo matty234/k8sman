@@ -283,11 +283,16 @@ String formatMetric(double v, MetricUnit unit) {
 }
 
 /// One chart: a PromQL builder taking the rate window (e.g. `2m`) and an
-/// optional breakdown label (e.g. `container`).
+/// optional breakdown label (e.g. `container`), or a loader of ready-made
+/// series and reference lines for a window (a plugin's chart block).
 class MetricChartSpec {
   final String title;
   final MetricUnit unit;
-  final String Function(String window, String? by) query;
+  final String Function(String window, String? by)? query;
+
+  /// Loads the chart instead of [query]: its series and extra reference
+  /// lines (drawn like [resources]' and held to the same scale rule).
+  final Future<(QueryData, List<ChartGuide>)> Function(DateTime start, DateTime end)? load;
 
   /// A label that always names the series (e.g. `direction` for receive /
   /// transmit). Such a chart ignores the section's breakdown, shows each
@@ -298,7 +303,8 @@ class MetricChartSpec {
   /// Requests and limits to measure against (in [unit]): faint labelled
   /// lines on the summed chart and a share beside the "now" value.
   final ChartResources? resources;
-  const MetricChartSpec({required this.title, required this.unit, required this.query, this.seriesLabel, this.resources});
+  const MetricChartSpec({required this.title, required this.unit, this.query, this.load, this.seriesLabel, this.resources})
+      : assert((query == null) != (load == null));
 }
 
 /// A request and/or limit for a [MetricChartSpec] (either may be null:
@@ -547,32 +553,37 @@ class MetricHistoryChart extends StatefulWidget {
 }
 
 class _MetricHistoryChartState extends State<MetricHistoryChart> {
-  late final Future<QueryData> _data;
-  late final String _query;
+  late final Future<(QueryData, List<ChartGuide>)> _data;
+  String _query = '';
   late final DateTime _end = widget.end ?? DateTime.now();
 
   @override
   void initState() {
     super.initState();
+    final load = widget.spec.load;
+    if (load != null) {
+      _data = load(_end.subtract(widget.range), _end);
+      return;
+    }
     final s = stepFor(widget.range);
-    _query = widget.spec.query(s.window, widget.spec.seriesLabel == null ? widget.breakdown : null);
-    _data = widget.prom.queryRange(_query, start: _end.subtract(widget.range), end: _end, step: s.step);
+    _query = widget.spec.query!(s.window, widget.spec.seriesLabel == null ? widget.breakdown : null);
+    _data = widget.prom.queryRange(_query, start: _end.subtract(widget.range), end: _end, step: s.step).then((d) => (d, const <ChartGuide>[]));
   }
 
   /// Request and limit as faint labelled lines across the window, on the
   /// summed chart only (per-container lines would need one each). A line
   /// far above the data (more than 4× its peak) isn't drawn, so the data
   /// keeps its height; its label sits at the top right with an arrow.
-  (List<ChartGuide>, double?) _guides(List<MetricSeries> series) {
+  (List<ChartGuide>, double?) _guides(List<MetricSeries> series, List<ChartGuide> extra) {
     final r = widget.spec.resources;
-    if (r == null || r.isEmpty || widget.breakdown != null || series.isEmpty) return (const [], null);
+    if (widget.breakdown != null || series.isEmpty || ((r == null || r.isEmpty) && extra.isEmpty)) return (const [], null);
     final start = _end.subtract(widget.range);
     final unit = widget.spec.unit;
     ChartGuide line(String name, double v) =>
         ChartGuide(name, [(start, v), (_end, v)], faint: true, dashed: name == 'request', label: '$name ${formatMetric(v, unit)}');
     final peak = [for (final s in series) for (final p in s.points) p.$2].fold<double>(0, math.max);
-    final guides = [if (r.request != null) line('request', r.request!), if (r.limit != null) line('limit', r.limit!)];
-    final shown = [for (final g in guides) g.points.first.$2].where((v) => peak <= 0 || v <= peak * 4);
+    final guides = [if (r?.request != null) line('request', r!.request!), if (r?.limit != null) line('limit', r!.limit!), ...extra];
+    final shown = [for (final g in guides) g.points.map((p) => p.$2).fold<double>(0, math.max)].where((v) => peak <= 0 || v <= peak * 4);
     final yMax = [peak, ...shown].fold<double>(0, math.max);
     return (guides, yMax <= 0 ? null : yMax);
   }
@@ -593,10 +604,10 @@ class _MetricHistoryChartState extends State<MetricHistoryChart> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final hint = theme.textTheme.bodySmall?.copyWith(color: theme.hintColor);
-    return FutureBuilder<QueryData>(
+    return FutureBuilder<(QueryData, List<ChartGuide>)>(
       future: _data,
       builder: (context, snap) {
-        final data = snap.data;
+        final data = snap.data?.$1;
         final series = _ordered(data?.series.where((s) => s.points.isNotEmpty).toList() ?? const <MetricSeries>[]);
         final latest = series.isEmpty ? null : series.map((s) => s.points.last.$2).fold<double>(0, (a, b) => a + b);
         final k = widget.spec.seriesLabel;
@@ -620,7 +631,7 @@ class _MetricHistoryChartState extends State<MetricHistoryChart> {
               ),
             ),
         ]);
-        final (guides, yMax) = _guides(series);
+        final (guides, yMax) = _guides(series, snap.data?.$2 ?? const []);
         Widget body;
         if (snap.hasError) {
           body = _ChartMessage('Query failed: ${errorText(snap.error!)}', height: widget.height);

@@ -494,6 +494,20 @@ class ApiClient {
   Future<Json> pluginPanel(ResourceRef r, {String? namespace, required String name}) async =>
       Map<String, dynamic>.from(await _get('plugins/panel', {...r.toQuery(), 'namespace': namespace, 'name': name}) as Map);
 
+  /// One chart block of a plugin's panel for the object ([chart] is its
+  /// ref), over [range] ending at [end]: {series: [{name, style, points:
+  /// [[unix seconds, value]]}], start, end, step, notes}.
+  Future<Json> pluginChart(ResourceRef r, {String? namespace, required String name, required String plugin, required String chart, required Duration range, DateTime? end}) async =>
+      Map<String, dynamic>.from(await _get('plugins/chart', {
+        ...r.toQuery(),
+        'namespace': namespace,
+        'name': name,
+        'plugin': plugin,
+        'chart': chart,
+        'range': '${range.inSeconds}',
+        'end': end == null ? null : (end.millisecondsSinceEpoch / 1000).toStringAsFixed(3),
+      }) as Map);
+
   /// The active plugins' status lines (their Integrations rows), over every
   /// namespace: {plugins: {id: {text, severity, kinds, errors}}}.
   Future<Json> pluginStatus() async => Map<String, dynamic>.from(await _get('plugins/status') as Map);

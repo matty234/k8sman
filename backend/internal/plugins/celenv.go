@@ -387,6 +387,8 @@ type activation struct {
 	// subresources are set for panels (nil elsewhere).
 	subresources map[string]any
 	input        map[string]any
+	// rateWindow is set for chart queries.
+	rateWindow string
 }
 
 func (a *activation) ResolveName(name string) (any, bool) {
@@ -411,6 +413,8 @@ func (a *activation) ResolveName(name string) (any, bool) {
 		return a.subresources, a.subresources != nil
 	case varInput:
 		return a.input, a.input != nil
+	case varRateWindow:
+		return a.rateWindow, a.rateWindow != ""
 	}
 	if v, ok := strings.CutPrefix(name, varVariables+"."); ok {
 		return a.vars.get(v)

@@ -406,6 +406,20 @@ func (r *renderer) block(bp blockProg) map[string]any {
 		out["value"] = get("value")
 		out["max"] = get("max")
 		out["format"] = orDefault(b.Format, "number")
+	case "chart":
+		out["label"] = b.Label
+		out["format"] = orDefault(b.Format, "number")
+		if bp.chart != nil {
+			out["chart"] = bp.chart.ref
+		}
+		if bp.progs["max"] != nil {
+			if v := get("max"); v != nil {
+				out["max"] = v
+			}
+		}
+		if b.Events {
+			out["events"] = true
+		}
 	case "code":
 		v := get("value")
 		lang := b.Language

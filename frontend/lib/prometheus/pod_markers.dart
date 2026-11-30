@@ -26,25 +26,10 @@ List<ChartMarker> podMarkers(Json pod, List<Json> events, {Map<String, List<Date
   final containers = podContainers(pod);
   final named = containers.length > 1;
   for (final e in events) {
-    final t = parseTime(e['lastTimestamp']) ??
-        parseTime(e['eventTime']) ??
-        parseTime(dig(e, ['series', 'lastObservedTime'])) ??
-        parseTime(e['firstTimestamp']) ??
-        parseTime(dig(e, ['metadata', 'creationTimestamp']));
-    if (t == null) continue;
-    final reason = (e['reason'] as String?) ?? 'Event';
-    final container = RegExp(r'\{(.+)\}').firstMatch(dig<String>(e, ['involvedObject', 'fieldPath']) ?? '')?.group(1);
-    final message = (e['message'] as String?)?.trim() ?? '';
-    final count = e['count'] is int ? e['count'] as int : 1;
-    final warn = e['type'] == 'Warning';
-    seen.add((reason, container, t));
-    out.add(ChartMarker(
-      time: t,
-      title: reason,
-      severity: _errorReasons.contains(reason) ? ChartSeverity.error : (warn ? ChartSeverity.warn : ChartSeverity.info),
-      details: [if (message.isNotEmpty) message, if (container != null) 'container $container'],
-      count: count,
-    ));
+    final m = eventMarker(e);
+    if (m == null) continue;
+    seen.add((m.title, _eventContainer(e), m.time));
+    out.add(m);
   }
 
   bool duplicate(String reason, String container, DateTime t) => seen.any((s) => s.$1 == reason && (s.$2 == null || s.$2 == container) && s.$3.difference(t).abs() <= _dupWindow);
@@ -84,6 +69,28 @@ List<ChartMarker> podMarkers(Json pod, List<Json> events, {Map<String, List<Date
   }
   return out..sort((a, b) => a.time.compareTo(b.time));
 }
+
+/// Event [e] (any object's) as a chart marker; null without a time.
+ChartMarker? eventMarker(Json e) {
+  final t = parseTime(e['lastTimestamp']) ??
+      parseTime(e['eventTime']) ??
+      parseTime(dig(e, ['series', 'lastObservedTime'])) ??
+      parseTime(e['firstTimestamp']) ??
+      parseTime(dig(e, ['metadata', 'creationTimestamp']));
+  if (t == null) return null;
+  final reason = (e['reason'] as String?) ?? 'Event';
+  final container = _eventContainer(e);
+  final message = (e['message'] as String?)?.trim() ?? '';
+  return ChartMarker(
+    time: t,
+    title: reason,
+    severity: _errorReasons.contains(reason) ? ChartSeverity.error : (e['type'] == 'Warning' ? ChartSeverity.warn : ChartSeverity.info),
+    details: [if (message.isNotEmpty) message, if (container != null) 'container $container'],
+    count: e['count'] is int ? e['count'] as int : 1,
+  );
+}
+
+String? _eventContainer(Json e) => RegExp(r'\{(.+)\}').firstMatch(dig<String>(e, ['involvedObject', 'fieldPath']) ?? '')?.group(1);
 
 /// Start times per container from a `max by (container)
 /// (container_start_time_seconds)` range query: each distinct value is an

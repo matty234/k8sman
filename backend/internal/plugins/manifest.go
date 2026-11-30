@@ -314,6 +314,10 @@ type Block struct {
 	// Title is a message's heading (CEL): with one, a warning or an error
 	// is a callout titled with it, the text under it.
 	Title Expr `yaml:"title"`
+	// Series are a chart's lines (charts.go); Events marks the object's
+	// events on its time axis. Since 0.2.26.
+	Series []ChartSeries `yaml:"series"`
+	Events bool          `yaml:"events"`
 
 	Fields []FieldItem `yaml:"-"`
 	Badges []BadgeItem `yaml:"-"`
@@ -334,6 +338,22 @@ type FieldItem struct {
 	Mono bool `yaml:"mono"`
 	// Severity (CEL: a severity name) colours the value.
 	Severity Expr `yaml:"severity"`
+}
+
+// ChartSeries is one PromQL range query of a chart block: its own query
+// (CEL string, which may read rateWindow) or a declared metric's.
+type ChartSeries struct {
+	// Label names the series; with LabelFrom, the result's series are
+	// named by that label's value (after Label, when both are set).
+	Label     string `yaml:"label"`
+	LabelFrom string `yaml:"labelFrom"`
+	Query     Expr   `yaml:"query"`
+	// Metric reuses metrics.<Metric>'s query and instance.
+	Metric   string `yaml:"metric"`
+	Instance string `yaml:"instance"`
+	// Style is how the series is drawn: data (default) or a reference
+	// line (line, dashed) such as a limit.
+	Style string `yaml:"style"`
 }
 
 // BadgeItem is one badge of a badges block.
@@ -497,8 +517,11 @@ var (
 	severityAliases = map[string]string{"critical": "error", "warn": "warning", "success": "ok"}
 	placements      = []string{"top", "bottom"}
 	barFormats      = []string{"number", "quantity", "bytes", "percent"}
-	codeLanguages   = []string{"text", "yaml", "json", "shell"}
-	genericModes    = []string{"keep", "collapse", "replace"}
+	// chartFormats are the units the app's history charts format.
+	chartFormats  = []string{"number", "percent", "bytes", "bytesPerSecond", "cores"}
+	chartStyles   = []string{"data", "line", "dashed"}
+	codeLanguages = []string{"text", "yaml", "json", "shell"}
+	genericModes  = []string{"keep", "collapse", "replace"}
 	// hostTabs are the app's own tabs a plugin tab can go into (Tab.Into):
 	// security is the Security tab of Pods and workloads.
 	hostTabs     = []string{"security"}
@@ -531,6 +554,9 @@ const writeActionsVersion = "0.2.20"
 // readSubresourcesVersion is the release that brought the subresources
 // data source (permissions.readSubresources, a kind's subresources).
 const readSubresourcesVersion = "0.2.22"
+
+// chartsVersion is the release that brought the chart block.
+const chartsVersion = "0.2.26"
 
 // subresourceDenied says why subresource sub of kind key can't be called
 // ("" = it can).
@@ -579,6 +605,7 @@ var blockFields = map[string][]string{
 	"links":      {"items", "empty"},
 	"table":      {"rows", "columns", "sortBy", "descending", "limit", "empty"},
 	"bar":        {"label", "value", "max", "format"},
+	"chart":      {"label", "series", "max", "format", "events"},
 	"code":       {"value", "language"},
 	"json":       {"value"},
 	"message":    {"text", "severity", "title"},
@@ -976,6 +1003,7 @@ func (k *Kind) validate(d *decoder, m *Manifest, key string, n *yaml.Node, used 
 			d.errAt(resolve(field(pn, "generic")), "panel.generic must be one of %s", strings.Join(genericModes, ", "))
 		}
 		validateSections(d, k.Panel.Sections, resolve(field(pn, "sections")), key, false)
+		k.validateCharts(d, m, k.Panel.Sections, used)
 		tabsNode := resolve(field(pn, "tabs"))
 		titles := map[string]bool{}
 		tabIDs := map[string]bool{}
@@ -1010,6 +1038,7 @@ func (k *Kind) validate(d *decoder, m *Manifest, key string, n *yaml.Node, used 
 				d.errAt(orNode(tn, pn), "tab %q needs sections", t.Title)
 			}
 			validateSections(d, t.Sections, resolve(field(tn, "sections")), key, true)
+			k.validateCharts(d, m, t.Sections, used)
 		}
 	}
 	ids := map[string]bool{}
@@ -1311,6 +1340,8 @@ func (b *Block) validate(d *decoder, n *yaml.Node) {
 		if b.Format != "" && !slices.Contains(barFormats, b.Format) {
 			d.errAt(resolve(field(n, "format")), "format must be number, quantity, bytes or percent")
 		}
+	case "chart":
+		b.validateChart(d, n)
 	case "code":
 		need(b.Value.IsSet(), "value")
 		if b.Language != "" && !slices.Contains(codeLanguages, b.Language) {

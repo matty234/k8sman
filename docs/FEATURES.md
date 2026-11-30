@@ -278,6 +278,10 @@ Everything k8sman does, by area. The [README](../README.md) has the tour.
     (namespace, service, port, path prefix); its reachability shows there.
   - History charts offer 10m, 15m, 1h, 6h, 1d and 1w, and the Prometheus
     settings choose the range charts first open with.
+  - Plugins draw history charts too (a `chart` block of PromQL series, with
+    the same range picker and event ticks; see
+    [PLUGINS.md](PLUGINS.md#history-charts)): the KubeVirt plugin charts a
+    VM's CPU, memory, network, disk throughput and IOPS, and vCPU wait.
   - Pod history charts mark the pod's events (and container starts and
     restarts from its status, which outlive events) as ticks under the time
     axis: grey Normal, amber Warning, red for OOMKilled, BackOff and failed

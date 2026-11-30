@@ -69,6 +69,7 @@ func (m *pluginsModule) Routes(r httpx.Router, d Deps) {
 	r.HandleFunc("POST /api/plugins/reload", s.handlePluginsReload)
 	r.HandleFunc("GET /api/plugins/{id}/icon", s.handlePluginIcon)
 	r.HandleFunc("GET /api/plugins/panel", s.handlePluginPanel)
+	r.HandleFunc("GET /api/plugins/chart", s.handlePluginChart)
 	r.HandleFunc("GET /api/plugins/status", s.handlePluginStatus)
 	r.HandleFunc("GET /api/plugins/templates", s.handlePluginTemplates)
 	r.HandleFunc("GET /api/plugins/events", s.handlePluginEvents)
