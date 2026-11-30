@@ -67,7 +67,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('terminal-start-debug')));
     await tester.pumpAndSettle();
     // The confirmation explains the pod spec change and offers images.
-    expect(find.textContaining('cannot be undone'), findsOneWidget);
+    expect(find.textContaining('stays in the pod'), findsOneWidget);
     expect(find.text('nicolaka/netshoot'), findsOneWidget);
     await tester.tap(find.text('nicolaka/netshoot'));
     await flush(tester);

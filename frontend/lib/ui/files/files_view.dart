@@ -213,17 +213,12 @@ class _FilesViewState extends State<FilesView> {
     var image = TerminalSettings.debugImages.first;
     final ok = await confirmAction(
       context,
-      title: 'Browse ${t.container} through a debug container?',
-      message:
-          'Adds an ephemeral container to ${t.pod} that shares the process namespace of “${t.container}” '
-          '(like kubectl debug --target), and browses its filesystem at /proc/<pid>/root. '
-          'k8sman asks for CAP_SYS_PTRACE so it can read a target running as another user (dropped if Pod Security refuses it).\n\n'
-          'This changes the pod spec and can’t be undone: ephemeral containers stay in the pod until it is deleted. '
-          'Later, the same debug container is reused.',
+      title: 'Browse ${t.container} with a debug container?',
+      message: '${t.container} has no shell or file tools, so k8sman adds a small debug container to read its files. '
+          'It stays in the pod until the pod is replaced, and is reused next time.',
       kubeContext: t.kubeContext,
       objectName: t.pod,
-      destructive: true,
-      confirmLabel: 'Start debug container',
+      confirmLabel: 'Start',
       extra: DebugImagePicker(initial: image, onChanged: (v) => image = v),
     );
     if (ok != true || !mounted) return;

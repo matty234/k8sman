@@ -130,13 +130,10 @@ class _TerminalSessionState extends State<TerminalSession> {
     final ok = await confirmAction(
       context,
       title: 'Start a debug container in ${s.pod}?',
-      message: 'Adds an ephemeral container to the pod that shares the process namespace of "$target" '
-          '(like kubectl debug -it --target). Use /proc/1/root to reach its filesystem.\n\n'
-          'This changes the pod spec and cannot be undone: ephemeral containers stay in the pod '
-          'until it is deleted.',
+      message: 'Adds a small debug container that can see $target’s processes (like kubectl debug --target). '
+          'It stays in the pod until the pod is replaced.',
       kubeContext: app.currentContext,
       objectName: s.pod,
-      destructive: true,
       confirmLabel: 'Start debug container',
       extra: DebugImagePicker(initial: image, onChanged: (v) => image = v),
     );
