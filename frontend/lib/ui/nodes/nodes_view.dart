@@ -21,6 +21,7 @@ import '../../util/node_os.dart';
 import '../../util/pod.dart';
 import '../theme.dart';
 import 'drain_dialog.dart';
+import 'node_shell.dart';
 import '../row_context_menu.dart' show showRowContextMenu;
 import '../widgets/common.dart';
 import '../widgets/editorial.dart';
@@ -1104,6 +1105,8 @@ class _NodeMenu extends StatelessWidget {
             final res = await runResourceAction(context, ctx, 'uncordon',
                 title: 'Uncordon node ${n.name}?', message: 'New pods can be scheduled here again.', confirmLabel: 'Uncordon');
             if (res != null) onChanged();
+          case 'shell':
+            await openNodeShell(context, n.name, nodeObject: n.node);
           case 'drain':
             if (await showDrainDialog(context, n.name) != null) onChanged();
         }
@@ -1113,6 +1116,7 @@ class _NodeMenu extends StatelessWidget {
         if (!readOnly) ...[
           const PopupMenuDivider(height: 8),
           if (n.cordoned) item('uncordon', Icons.lock_open, 'Uncordon') else item('cordon', Icons.block, 'Cordon', color: theme.colorScheme.error),
+          if (!nodeIsWindows(n.node)) item('shell', Icons.terminal, 'Node shell…'),
           item('drain', Icons.move_down, 'Drain…', color: theme.colorScheme.error),
         ],
       ],

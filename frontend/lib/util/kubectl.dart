@@ -60,6 +60,11 @@ class KubectlEnv {
   String rolloutRestart(ResourceType t, List<KubectlRef> refs) => _perNamespace(t, refs, ['rollout', 'restart']);
   String rolloutStatus(ResourceType t, List<KubectlRef> refs) => _perNamespace(t, refs, ['rollout', 'status']);
 
+  /// `kubectl debug node/<n> -it --image=<image> --profile=sysadmin`: what
+  /// "Node shell…" does.
+  String debugNode(String node, {String image = 'busybox:1.37'}) =>
+      _cmd(['debug', 'node/${shellQuote(node)}', '-it', '--image=${shellQuote(image)}', '--profile=sysadmin']);
+
   String logs(KubectlRef pod, {String? container}) =>
       _cmd(['logs', shellQuote(pod.name), if (container != null) '-c ${shellQuote(container)}', '-f'], namespace: pod.namespace);
 

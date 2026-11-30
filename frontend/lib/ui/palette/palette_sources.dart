@@ -19,6 +19,7 @@ import '../resource_nav.dart';
 import '../resource_table.dart';
 import '../settings/integrations_settings.dart' show IntegrationsPage;
 import '../settings/settings_page.dart';
+import '../nodes/node_shell.dart' show openNodeShell;
 import '../terminal/open_terminal.dart';
 import 'palette_commands.dart' show contextPaletteItems;
 import 'palette_items.dart';
@@ -193,6 +194,16 @@ List<PaletteItem> paletteItems(BuildContext context) {
           aliases: ['plugin', a.id.split('.').skip(1).first],
           run: () => a.run(context),
         ),
+    if (app.detail case final d? when !app.readOnly && d.type.gk == '/Node')
+      PaletteItem(
+        group: PaletteGroup.actions,
+        title: 'Node Shell…',
+        detail: d.name,
+        typeLabel: 'Action',
+        icon: _icon(Icons.terminal),
+        aliases: const ['debug', 'ssh', 'shell', 'host'],
+        run: () => openNodeShell(context, d.name),
+      ),
     if (app.detail case final d? when !app.readOnly && d.type.custom && d.type.hasSubresource('status') && d.type.can('update'))
       PaletteItem(
         group: PaletteGroup.actions,

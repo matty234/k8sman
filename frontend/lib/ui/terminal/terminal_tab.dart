@@ -69,6 +69,17 @@ class TerminalTab extends DockTab {
   /// [debugTarget].
   String? debugTarget;
 
+  /// Set for a node shell: the node, and what deletes its pod. Run once,
+  /// when the shell exits or the tab closes.
+  String? nodeShellNode;
+  Future<void> Function()? onClosed;
+
+  void _closed() {
+    final f = onClosed;
+    onClosed = null;
+    if (f != null) unawaited(f());
+  }
+
   double fontSize = TerminalSettings.fontSize;
 
   ExecConnection? _conn;
@@ -205,6 +216,7 @@ class TerminalTab extends DockTab {
         phase = TerminalPhase.exited;
         terminal.write('\r\n\x1b[0m\x1b[2m[process exited with code $code]\x1b[0m\r\n');
         _closeConnection();
+        _closed();
         notifyListeners();
       case ExecError(:final reason, :final message, :final code):
         exitCode = code;
@@ -244,6 +256,7 @@ class TerminalTab extends DockTab {
   void dispose() {
     _disposed = true;
     _closeConnection();
+    _closed();
     controller.removeListener(notifyListeners);
     controller.dispose();
     super.dispose();
