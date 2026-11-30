@@ -476,6 +476,17 @@ and selector set, shared by every user:
   the cache (nothing reads it there; the YAML tab GETs the live object), so
   `includeObject` rows and `/api/items` answered from the cache don't
   carry it.
+- **Change history.** Every event of a recorded kind (all but Events,
+  Leases, Endpoints, EndpointSlices) is diffed against the cached previous
+  version on the stream's goroutine, after its lock is released (see
+  `kcache/history.go`). The walk skips the noise as it goes and allocates
+  only for what changed: about 16 µs and 2 small allocations for a
+  3-container pod whose only changes are noise, about 23 µs for one with a
+  real change (Apple M1 Pro, `go test -bench`, not committed). The store
+  holds at most 20,000 changes or ~16 MiB (estimated), 100 per object,
+  oldest out first; a typical change is about 0.5–1.2 KB, as only the
+  changed fields' values are kept, each at most 2 KB. It is cleared on a
+  context switch.
 - **Bounded memory per client.** Each subscriber has a queue of at most
   4,096 events; a client that falls further behind gets a fresh SNAPSHOT
   instead, so a stalled UI can't grow backend memory without bound.

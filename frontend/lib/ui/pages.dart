@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../state/app_state.dart';
 import 'access/access_view.dart';
 import 'alerts/alerts_view.dart';
+import 'history/changes_view.dart';
 import 'nodes/nodes_view.dart';
 import 'overview/overview_view.dart';
 import 'portforward/portforward_view.dart';
@@ -67,6 +68,9 @@ final corePages = <AppPage>[
   AppPage(view: MainView.nodes, icon: Icons.dns_outlined, label: 'Nodes', commands: const ['nodes'], homeFor: const ['/Node'], builder: (_) => const NodesView()),
   AppPage(view: MainView.security, icon: Icons.shield_outlined, label: 'Security', commands: const ['security'], builder: (_) => const SecurityView()),
   AppPage(view: MainView.access, icon: Icons.manage_accounts_outlined, label: 'Access', commands: const ['access', 'rbac'], builder: (_) => const AccessView()),
+  // What changed recently, from the watches k8sman runs (see history/).
+  AppPage(
+      view: MainView.changes, icon: Icons.history, label: 'Changes', commands: const ['changes', 'history'], underMore: true, builder: (_) => const ChangesView()),
   AppPage(
     view: MainView.portForwards,
     icon: Icons.swap_horiz,

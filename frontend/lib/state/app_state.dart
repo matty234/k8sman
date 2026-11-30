@@ -34,6 +34,7 @@ class MainView {
   static const security = MainView('security');
   static const access = MainView('access');
   static const portForwards = MainView('portForwards');
+  static const changes = MainView('changes');
 
   /// The Settings page (not in the sidebar's layout: the gear opens it).
   static const settings = MainView('settings');
@@ -48,7 +49,7 @@ class MainView {
 
 /// A tab of the inspector a caller can ask for. [edit] is the YAML tab,
 /// already in edit mode.
-enum DetailTab { overview, yaml, edit }
+enum DetailTab { overview, yaml, edit, history }
 
 /// An object shown in the detail sidebar.
 class DetailTarget {

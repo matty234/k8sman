@@ -119,6 +119,7 @@ func New(mgr *cluster.Manager, store *columns.Store, pf *portforward.Manager, op
 	s.localShellRoutes()
 	s.securityRoutes()
 	s.rbacRoutes()
+	s.historyRoutes()
 	metrics.Register(s.mux, mgr, s.allowedNamespaces)
 	s.iconRoutes(opts)
 	// Integrations (Argo CD, Helm, GPUs, …): see module.go.
@@ -685,6 +686,7 @@ func (s *Server) handleSwitchContext(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, httpx.BadRequest("%v", err))
 		return
 	}
+	kcache.ActivateHistory(s.mgr.Clients()) // change history is per context
 	if err := s.settings.SetLastContext(s.mgr.Kubeconfig(), body.Name); err != nil {
 		log.Printf("save settings: %v", err)
 	}

@@ -115,6 +115,8 @@ the server's preferred version is used if omitted) and `resource` (the plural, e
 | GET | `/api/object?name=[&subresource=status\|scale]` | one object as JSON, or YAML with `format=yaml` (managedFields stripped unless `managedFields=true`) |
 | GET | `/api/events` | core/v1 Events for an object, newest first. Filter by `uid` (preferred) or `kind`+`name`, plus `namespace` |
 | GET | `/api/owned?uid=` | objects that name `uid` in their ownerReferences, from the watch cache: `{items:[{group,version,kind,namespace,name,uid,status?}], partial}`. `namespace` narrows to the owner's namespace; without it (cluster-scoped owners) only already-cached kinds are searched. Searches every warm stream plus Pods, ReplicaSets, Jobs, PVCs, Services, ControllerRevisions, EndpointSlices, Endpoints and ConfigMaps (starting their watches for a namespaced lookup); Secrets only if already cached. `partial` is true when any of those could not be searched. No uid index is kept: each request scans the cached objects |
+| GET | `/api/history/object?name=` | an object's recorded changes, newest first (see [Change history](#change-history)): `{items: [Change], recording, since?}`. `recording` is whether a watch sees the object now and `since` when the earliest such watch started. With `children=true` a namespaced object's changes come with those of what it controls, two levels down (a Deployment's ReplicaSets and their Pods), at most 300 |
+| GET | `/api/history` | recent changes, newest first: `{items: [Change], recording: [{group, resource, namespace?, since}], entries, bytes}`. Takes `namespace`/`namespaces` (narrowed to the allowlist like other reads; a set leaves cluster-scoped objects out), `kinds=group/Kind,…` (core kinds as `/Pod` or `Pod`), `since` (RFC3339) and `limit` (default 200, at most 1000). Items carry no diff; `recording` lists the watches without selectors being recorded |
 | GET/PUT/DELETE | `/api/columns` | read `{columns, isDefault, defaults}`, save `{columns}`, or reset the user's column override |
 | GET/PUT/DELETE | `/api/settings/sidebar` | the sidebar's top section, persisted in settings.json: read `{sidebar: {items} \| null}` (null = app default), save `{items}`, or reset. Each item is a page `{view, hidden?}` (hidden pages fold under "More") or a pinned kind `{group, kind, namespace?}` (keyed by group/kind, applies across clusters). Works without a cluster connection |
 | GET/PUT | `/api/settings/links` | which form the app's Copy link produces, in settings.json: read or save `{appLinks: bool}` (false = `https://k8sman.dev/o/?…`, true = `k8sman://open?…`). Works without a cluster connection |
@@ -162,6 +164,36 @@ errors are retried with backoff. A watch that ends normally resumes from
 its last resourceVersion; an expired one (410) re-lists and sends a fresh
 SNAPSHOT. A client that falls more than 4,096 events behind gets a fresh
 SNAPSHOT instead of the backlog. See docs/PERFORMANCE.md.
+
+## Change history
+
+The shared watch cache records what changes in the objects it already
+watches (`backend/internal/history`, `kcache/history.go`): no watch is
+started for history, so an object's history begins when a watch of its
+kind (or of it, like the inspector's) started. Each MODIFIED event is
+diffed against the cached previous version; a re-list after an expired
+watch records each object's net change. Ignored: `metadata.resourceVersion`,
+`managedFields`, `generation`, `creationTimestamp`, the
+`last-applied-configuration` and leader-election annotations; under
+`status`, heartbeats and timestamps (`lastProbeTime`, `lastHeartbeatTime`,
+`lastTransitionTime`, `lastUpdateTime`, `startedAt`, ...), `containerID`,
+`imageID`, `observedGeneration`, HPA `currentMetrics`, node `images` and
+condition messages. Events, Leases, Endpoints and EndpointSlices are not
+recorded at all. A change with nothing else left isn't kept.
+
+A Change is `{id, time, type: "Added"|"Modified"|"Deleted", group, version,
+resource, kind, namespace?, name, uid, resourceVersion, manager?, operation?,
+managedAt?, summary: [line], paths: [field], owner?: {group, kind, name}}`,
+plus on `/api/history/object` `before` and `after`: YAML of just the changed
+fields' old and new values (values over 2 KB are replaced by a note).
+`manager` is the managedFields entry that owns the changed fields most
+closely (latest on ties); `""` when none does (deletions, deletion
+requests). For Secrets only key names are kept (`data.password` changed,
+values shown as `(hidden)`).
+
+Memory only, per kube context: switching context or kubeconfig clears it.
+At most 20,000 changes or ~16 MiB (estimated), 100 per object; the oldest
+go first.
 
 ## Saved views
 

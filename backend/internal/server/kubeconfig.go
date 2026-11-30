@@ -9,6 +9,7 @@ import (
 
 	"github.com/matty234/k8sman/backend/internal/cluster"
 	"github.com/matty234/k8sman/backend/internal/httpx"
+	"github.com/matty234/k8sman/backend/internal/kcache"
 )
 
 func (s *Server) kubeconfigRoutes() {
@@ -58,6 +59,7 @@ func (s *Server) handleSwitchKubeconfig(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, httpx.BadRequest("%v", err))
 		return
 	}
+	kcache.ActivateHistory(s.mgr.Clients()) // change history is per context
 	if err := s.settings.UseKubeconfig(path); err != nil {
 		log.Printf("save settings: %v", err)
 	}
