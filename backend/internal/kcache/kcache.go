@@ -17,6 +17,7 @@ package kcache
 import (
 	"context"
 	"errors"
+	"maps"
 	"sort"
 	"strings"
 	"sync"
@@ -35,6 +36,7 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/matty234/k8sman/backend/internal/cluster"
+	"github.com/matty234/k8sman/backend/internal/history"
 )
 
 // Key identifies one upstream list+watch.
@@ -73,11 +75,15 @@ type Cache struct {
 
 	mu      sync.Mutex
 	streams map[Key]*stream
+
+	// hist records what changes in the streams' objects (see history.go).
+	hist *history.Store
 }
 
 // New builds a cache over a dynamic client.
 func New(dyn dynamic.Interface) *Cache {
-	return &Cache{dyn: dyn, idle: DefaultIdle, maxPending: DefaultMaxPending, minBackoff: time.Second, maxBackoff: 30 * time.Second, streams: map[Key]*stream{}}
+	return &Cache{dyn: dyn, idle: DefaultIdle, maxPending: DefaultMaxPending, minBackoff: time.Second, maxBackoff: 30 * time.Second, streams: map[Key]*stream{},
+		hist: history.NewStore(history.DefaultLimits)}
 }
 
 var (
@@ -362,9 +368,10 @@ type stream struct {
 	filled   bool                                  // synced and no stand-ins left
 	items    map[string]*unstructured.Unstructured // by namespace/name
 	rv       string
-	synced   bool  // the last LIST succeeded and the data is current
-	err      error // last LIST error while not synced
-	terminal bool  // ended for good (Forbidden/NotFound)
+	synced   bool      // the last LIST succeeded and the data is current
+	since    time.Time // first synced: changes are recorded from then on
+	err      error     // last LIST error while not synced
+	terminal bool      // ended for good (Forbidden/NotFound)
 	subs     map[*Sub]struct{}
 	memo     map[types.UID]map[any]memoVal // see Sub.Memo
 }
@@ -534,12 +541,23 @@ func (s *stream) pump(wi watch.Interface) bool {
 // replace swaps in a fresh list; complete is false for stand-ins (the
 // fill follows).
 func (s *stream) replace(list *unstructured.UnstructuredList, complete bool) {
+	// A re-list after an expired watch: record what changed meanwhile.
+	var rl *relist
+	if complete && s.recording() {
+		rl = s.startRelist(list)
+	}
 	s.mu.Lock()
+	if rl != nil {
+		rl.old = maps.Clone(s.items)
+	}
 	clear(s.items)
 	for i := range list.Items {
 		u := &list.Items[i]
 		s.prepare(u)
 		s.items[objKey(u)] = u
+	}
+	if s.since.IsZero() {
+		s.since = time.Now()
 	}
 	s.rv = list.GetResourceVersion()
 	s.synced, s.err, s.filled = true, nil, complete
@@ -556,6 +574,9 @@ func (s *stream) replace(list *unstructured.UnstructuredList, complete bool) {
 		s.done = make(chan struct{}) // List readers wait for the fill
 	}
 	s.mu.Unlock()
+	if rl != nil {
+		rl.finish(s, list)
+	}
 }
 
 func isClosed(ch chan struct{}) bool {
@@ -568,10 +589,23 @@ func isClosed(ch chan struct{}) bool {
 }
 
 func (s *stream) apply(t watch.EventType, u *unstructured.Unstructured) {
+	rec := s.recording()
+	var managed []any
+	if rec {
+		managed = managedFields(u) // before prepare trims them
+	}
 	s.prepare(u)
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	k := objKey(u)
+	prev := s.items[k]
+	s.applyLocked(t, u, k)
+	s.mu.Unlock()
+	if rec {
+		s.record(t, prev, u, managed)
+	}
+}
+
+func (s *stream) applyLocked(t watch.EventType, u *unstructured.Unstructured, k string) {
 	if t == watch.Deleted {
 		delete(s.items, k)
 	} else {
