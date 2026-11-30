@@ -14,21 +14,34 @@ import '../ui/inspector/callout.dart' show Callout;
 import '../ui/inspector/section.dart' show InspectorSection, SectionSummary;
 import '../ui/theme.dart';
 import '../ui/widgets/atoms.dart' show CopyIcon, HintText;
+import '../panels/panel.dart' show PanelContext;
 import '../ui/widgets/common.dart';
 import '../util/k8s.dart';
+import 'plugin_charts.dart';
 import 'plugin_icons.dart';
 
 /// One plugin section as a [DetailSection] (the Overview and plugin tabs),
 /// or, with [inspectorId], as an [InspectorSection] (inside a host tab
-/// such as Security, whose sections are drawn that way).
+/// such as Security, whose sections are drawn that way). Chart blocks need
+/// the object ([ctx]) and the [plugin]; their section gets a range picker.
 class PluginSectionView extends StatelessWidget {
   final Json section;
   final String? inspectorId;
-  const PluginSectionView(this.section, {super.key, this.inspectorId});
+  final PanelContext? ctx;
+  final String? plugin;
+  const PluginSectionView(this.section, {super.key, this.inspectorId, this.ctx, this.plugin});
 
   @override
   Widget build(BuildContext context) {
     final blocks = asMapList(section['blocks']);
+    final ctx = this.ctx, plugin = this.plugin;
+    if (ctx != null && plugin != null && hasChartBlocks(blocks)) {
+      return PluginChartScope(ctx: ctx, plugin: plugin, blocks: blocks, builder: (context, picker) => _build(context, blocks, picker));
+    }
+    return _build(context, blocks, null);
+  }
+
+  Widget _build(BuildContext context, List<Json> blocks, Widget? picker) {
     final summary = '${section['summary'] ?? ''}';
     final child = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       for (final (i, b) in blocks.indexed) Padding(padding: EdgeInsets.only(top: i == 0 ? 0 : 10), child: PluginBlock(b)),
@@ -37,7 +50,7 @@ class PluginSectionView extends StatelessWidget {
     final id = inspectorId;
     // The header: the badge (a coloured state), then the summary.
     final badge = section['badge'] is Map ? asMap(section['badge']) : null;
-    Widget? trailing(Widget Function(String) text) {
+    Widget? own(Widget Function(String) text) {
       final b = badge == null
           ? null
           : badge['error'] != null
@@ -48,6 +61,13 @@ class PluginSectionView extends StatelessWidget {
         b,
         if (summary.isNotEmpty) ...[const SizedBox(width: 8), Flexible(child: text(summary))],
       ]);
+    }
+
+    // A section with charts: their range picker after the rest.
+    Widget? trailing(Widget Function(String) text) {
+      final t = own(text);
+      if (picker == null || t == null) return t ?? picker;
+      return Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: t), const SizedBox(width: 10), picker]);
     }
 
     if (id != null) {
@@ -114,6 +134,8 @@ class PluginBlock extends StatelessWidget {
         return PluginTable(b);
       case 'bar':
         return _Bar(b);
+      case 'chart':
+        return PluginChartBlock(b);
       case 'code':
         final v = b['value'];
         return CodeBlock(v is String ? v : const JsonEncoder.withIndent('  ').convert(v));

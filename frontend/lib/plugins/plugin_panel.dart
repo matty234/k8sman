@@ -318,7 +318,7 @@ class PluginSections extends StatelessWidget {
               // (a "*" entry that shows nothing here stays quiet).
               if (p.notes.isNotEmpty && p.sections.isNotEmpty && head(p)) PluginNotes(p.notes),
               for (final s in p.sections)
-                if (here(s)) PluginSectionView(s),
+                if (here(s)) PluginSectionView(s, ctx: ctx, plugin: p.plugin),
             ],
           ]);
         },
@@ -343,7 +343,7 @@ class PluginTabView extends StatelessWidget {
               if (error != null && d == null) PluginErrorText('$error'),
               if (p != null && p.notes.isNotEmpty) PluginNotes(p.notes),
               if (tab != null)
-                for (final s in tab.sections) PluginSectionView(s),
+                for (final s in tab.sections) PluginSectionView(s, ctx: ctx, plugin: plugin),
             ]),
           );
         },
@@ -365,7 +365,7 @@ class PluginSlotSections extends StatelessWidget {
             for (final p in d.panels)
               for (final t in p.tabs)
                 if (t.into == slot)
-                  for (final s in t.sections) PluginSectionView(s, inspectorId: '$slot-plugin-${p.plugin}-${s['title']}'),
+                  for (final s in t.sections) PluginSectionView(s, inspectorId: '$slot-plugin-${p.plugin}-${s['title']}', ctx: ctx, plugin: p.plugin),
         ]),
       );
 }
