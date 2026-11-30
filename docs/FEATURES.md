@@ -360,6 +360,9 @@ Everything k8sman does, by area. The [README](../README.md) has the tour.
   VirtualMachineInstance opens its console in a terminal tab (no `virtctl`;
   `WS /api/vm-console`). Refused on read-only contexts.
 - An ephemeral debug container for distroless images that have no shell.
+  In a pod that requires non-root (`runAsNonRoot` without a pod-level
+  user) it runs as the target container's user (else 65532), and the
+  terminal says so: tools that need root won't work there.
 - **Node shell…** (Node ⋮ menu, inspector header, row menu, ⌘K "Node Shell…"
   with a node open; hidden on read-only contexts and for Windows nodes) is
   `kubectl debug node/<n> -it --profile=sysadmin`: after a confirmation that

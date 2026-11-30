@@ -208,9 +208,10 @@ class FilesApi {
   Future<void> delete(FileTarget t, String dir, List<String> names) => _post('delete', t, {'dir': dir, 'names': names});
 
   /// Finds or adds the debug container to browse through; returns its name.
-  Future<({String name, bool reused})> debugContainer(FileTarget t, String image) async {
+  Future<({String name, bool reused, String? note})> debugContainer(FileTarget t, String image) async {
     final j = await _post('debug-container', t, {'image': image});
-    return (name: '${j['name']}', reused: j['reused'] == true);
+    final note = j['note'];
+    return (name: '${j['name']}', reused: j['reused'] == true, note: note is String && note.isNotEmpty ? note : null);
   }
 
   /// Downloads [names] in [dir] to [savePath]: one file as is ([raw]), else

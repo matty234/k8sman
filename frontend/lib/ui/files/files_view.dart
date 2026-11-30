@@ -232,6 +232,10 @@ class _FilesViewState extends State<FilesView> {
       final r = await t.api.debugContainer(t.target, image.trim().isEmpty ? TerminalSettings.debugImages.first : image.trim());
       if (!mounted) return;
       t.useDebugContainer(r.name);
+      final note = r.note;
+      if (note != null) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('Note: ${note[0].toUpperCase()}${note.substring(1)}.'), duration: const Duration(seconds: 8)));
+      }
     } catch (e) {
       if (mounted) showActionError(context, 'Could not start a debug container: $e');
     } finally {

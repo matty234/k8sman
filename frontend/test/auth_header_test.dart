@@ -131,7 +131,7 @@ void main() {
   test('exec transport sends the token on the WebSocket and the debug-container POST', () async {
     final api = ApiClient(base: b.base, token: _token);
     final t = execTransportFor(api);
-    expect(await t.createDebugContainer(namespace: 'n', pod: 'p', image: 'busybox'), 'debugger-1');
+    expect((await t.createDebugContainer(namespace: 'n', pod: 'p', image: 'busybox')).name, 'debugger-1');
     final conn = t.connect(const ExecRequest(namespace: 'n', pod: 'p'));
     await conn.events.toList().timeout(const Duration(seconds: 5));
     expect(b.seen.map((s) => s.path), ['/api/debug-container', '/api/exec']);

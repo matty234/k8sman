@@ -1211,10 +1211,10 @@ func (s *Server) handleFilesDebugContainer(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	req := DebugContainerRequest{Namespace: t.ns, Pod: t.name, TargetContainer: t.container, Image: image, ptrace: true}
-	name, err := s.addDebugContainer(ctx, t.c, req)
+	name, note, err := s.addDebugContainer(ctx, t.c, req)
 	if err != nil && apierrors.IsForbidden(err) && strings.Contains(err.Error(), "PodSecurity") {
 		req.ptrace = false
-		name, err = s.addDebugContainer(ctx, t.c, req)
+		name, note, err = s.addDebugContainer(ctx, t.c, req)
 	}
 	if err != nil {
 		writeErr(w, err)
@@ -1225,5 +1225,5 @@ func (s *Server) handleFilesDebugContainer(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	log.Printf("files: debug container %s added to %s/%s (image %s, target %q, ptrace %v)", name, t.ns, t.name, image, t.container, req.ptrace)
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"name": name, "image": image, "reused": false, "ptrace": req.ptrace, "context": t.c.Context})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"name": name, "image": image, "reused": false, "ptrace": req.ptrace && note == "", "note": note, "context": t.c.Context})
 }

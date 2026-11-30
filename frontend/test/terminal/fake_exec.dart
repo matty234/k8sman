@@ -56,9 +56,9 @@ class FakeExecTransport implements ExecTransport {
   }
 
   @override
-  Future<String> createDebugContainer({required String namespace, required String pod, String? targetContainer, required String image}) async {
+  Future<({String name, String? note})> createDebugContainer({required String namespace, required String pod, String? targetContainer, required String image}) async {
     debugRequests.add({'namespace': namespace, 'pod': pod, 'target': targetContainer, 'image': image});
-    return debugName;
+    return (name: debugName, note: null);
   }
 }
 
