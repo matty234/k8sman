@@ -7,6 +7,7 @@ import '../../actions/actions.dart';
 import '../../state/app_state.dart';
 import '../../util/k8s.dart';
 import '../theme.dart';
+import '../files/open_files.dart';
 import 'exec_protocol.dart';
 import 'terminal_tab.dart';
 import '../keys.dart';
@@ -137,7 +138,7 @@ class _TerminalSessionState extends State<TerminalSession> {
       objectName: s.pod,
       destructive: true,
       confirmLabel: 'Start debug container',
-      extra: _DebugImagePicker(initial: image, onChanged: (v) => image = v),
+      extra: DebugImagePicker(initial: image, onChanged: (v) => image = v),
     );
     if (ok != true || !mounted) return;
     await s.startDebugContainer(image.trim().isEmpty ? TerminalSettings.debugImages.first : image.trim());
@@ -203,6 +204,9 @@ class _TerminalSessionState extends State<TerminalSession> {
           onCopy: s.hasSelection ? _copy : null,
           onPaste: _paste,
           onClear: _clear,
+          onBrowseFiles: s.isLocal || s.isConsole || context.select<AppState, bool>((a) => a.readOnly) || (s.container ?? '').isEmpty
+              ? null
+              : () => openFiles(context, namespace: s.namespace, pod: s.pod, container: s.debugTarget ?? s.container!),
         ),
         Expanded(
           child: Container(
@@ -269,6 +273,7 @@ class _Toolbar extends StatelessWidget {
   final VoidCallback? onCopy;
   final VoidCallback onPaste;
   final VoidCallback onClear;
+  final VoidCallback? onBrowseFiles;
   const _Toolbar({
     required this.session,
     required this.onShell,
@@ -277,6 +282,7 @@ class _Toolbar extends StatelessWidget {
     required this.onCopy,
     required this.onPaste,
     required this.onClear,
+    this.onBrowseFiles,
   });
 
   @override
@@ -369,12 +375,16 @@ class _Toolbar extends StatelessWidget {
             s.fontSize < TerminalSettings.maxFontSize ? () => s.setFontSize(s.fontSize + 1) : null),
         PopupMenuButton<int>(
           popUpAnimationStyle: AnimationStyle.noAnimation,
-          tooltip: 'Scrollback',
+          tooltip: 'More',
           icon: const Icon(Icons.more_horiz, size: 16),
           padding: EdgeInsets.zero,
           iconSize: 16,
-          onSelected: (v) => TerminalSettings.scrollback = v,
+          onSelected: (v) => v < 0 ? onBrowseFiles?.call() : TerminalSettings.scrollback = v,
           itemBuilder: (_) => [
+            if (onBrowseFiles != null) ...[
+              const PopupMenuItem(value: -1, height: 28, child: Text('Browse files in this container')),
+              const PopupMenuDivider(height: 9),
+            ],
             const PopupMenuItem(enabled: false, height: 24, child: Text('Scrollback for new sessions')),
             for (final n in TerminalSettings.scrollbackChoices)
               CheckedPopupMenuItem(value: n, height: 28, checked: TerminalSettings.scrollback == n, child: Text('$n lines')),
@@ -509,16 +519,17 @@ class _StateBanner extends StatelessWidget {
   }
 }
 
-class _DebugImagePicker extends StatefulWidget {
+/// The debug image choice (presets and a free field) in the debug container confirm.
+class DebugImagePicker extends StatefulWidget {
   final String initial;
   final ValueChanged<String> onChanged;
-  const _DebugImagePicker({required this.initial, required this.onChanged});
+  const DebugImagePicker({super.key, required this.initial, required this.onChanged});
 
   @override
-  State<_DebugImagePicker> createState() => _DebugImagePickerState();
+  State<DebugImagePicker> createState() => _DebugImagePickerState();
 }
 
-class _DebugImagePickerState extends State<_DebugImagePicker> {
+class _DebugImagePickerState extends State<DebugImagePicker> {
   late final _ctl = TextEditingController(text: widget.initial);
 
   @override

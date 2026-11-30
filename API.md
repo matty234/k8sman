@@ -24,7 +24,8 @@ WebSocket upgrades, including `/api/health`) must pass these checks
    time. Missing or wrong → 401 (`Unauthorized`). WebSockets send it as a
    handshake header too; a token in the query string is ignored.
 4. **Content-Type** on POST/PUT/PATCH/DELETE: `application/json` (also
-   `application/yaml` for `PUT /api/object`, `POST /api/apply` and `POST /api/rbac/apply`),
+   `application/yaml` for `PUT /api/object`, `POST /api/apply` and `POST /api/rbac/apply`,
+   `application/x-tar` for `POST /api/files/upload`),
    even with an empty body. Anything else → 415 (`UnsupportedMediaType`),
    so a cross-site "simple" request (`text/plain`, forms) never reaches a
    handler.
@@ -372,6 +373,55 @@ means restart and reconnect work and the shell picker applies. They share the
 target's process namespace (`/proc/1/root` reaches its filesystem when permissions
 allow). Ephemeral containers cannot be removed: they stay until the pod is deleted.
 Names are `debugger`, `debugger-2`, and so on.
+
+## Files
+
+The dock's file browser. Every endpoint takes the target in the query:
+`namespace`, `pod`, `container` (default as for `/api/exec`), `context` (the
+context the UI tab belongs to; 409 `ContextChanged` when the backend is on
+another, for GETs too) and optionally `debug=<ephemeral container>` (browse
+through a debug container, below). Each request is one non-interactive exec
+(no TTY) of `/bin/sh -c <fixed script>`; paths and names are passed as
+positional arguments, never spliced into the script. Exec is refused on
+read-only contexts, so every endpoint answers 403 there, reads included.
+Directories (`path`, `dir`) are absolute; `name`s are single path components.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/files/list?path=` | a directory (`path` empty = the container's working directory; `/` in debug mode). Returns `{context, container, path, mode, entries:[{name, type: file\|dir\|symlink\|other, size, mode ("drwxr-xr-x"), perm, mtime?, owner?, group?, link?, linkDir?}], truncated, warning?, debugContainer?}`, at most 5,000 entries (`truncated` beyond). `mode` is how it was listed (below) |
+| GET | `/api/files/preview?dir=&name=[&limit=]` | the first `limit` bytes of a regular file (default 512 KiB, max 4 MiB) via `head -c`: `{bytes, truncated, binary, text?}`. `binary` when there is a NUL in the first 8 KiB or the bytes aren't UTF-8 |
+| GET | `/api/files/download?dir=&name=[&name=…][&format=raw]` | streams a download (`Content-Disposition: attachment`). `format=raw` with one name: the file as is (`cat`). Otherwise a tar of the names (`tar -cf - -C dir ./name…`), folders recursively, named `<name>.tar` (or `<dir>.tar` for several). Nothing is buffered; an exec failure after the first byte cuts the response short |
+| POST | `/api/files/upload?path=` | body: a tar (`Content-Type: application/x-tar`), extracted into `path` with `tar -xf -` (like `kubectl cp`), streamed. The backend re-writes the archive as it passes: names that are absolute or contain `..` (400) and anything but regular files and folders (links, devices) are refused, ownership becomes 0:0 and modes keep only permission bits. Returns `{path, files, bytes}`. A refused entry stops the extraction; what was already written stays |
+| POST | `/api/files/mkdir` | body `{dir, name}`. 409 `exists` if it does |
+| POST | `/api/files/rename` | body `{dir, name, newDir?, newName}` (`mv`). 409 `exists` when the new name is taken |
+| POST | `/api/files/delete` | body `{dir, names:[…]}` (`rm -rf ./name…`) |
+| POST | `/api/files/debug-container` | body `{image?}` (default `busybox:1.36`). Reuses a running `debugger*` ephemeral container targeting `container` (preferring one with `SYS_PTRACE`), else adds one like `POST /api/debug-container` but with `CAP_SYS_PTRACE`, retrying without it when Pod Security admission refuses. Returns `{name, reused, image?, ptrace?, context}` |
+
+**Listing modes.** The list script picks, once per container (remembered per
+pod UID and container), the first that works: `find -printf` (GNU findutils:
+NUL-separated `%y %Y %s %m %T@ %u %g %f %l`), else `stat -c '%f %s %Y %u %g %U
+%G'` per entry (busybox, coreutils), else `ls -lnd` per entry (no
+modification time). Names travel NUL-separated, so any byte but `/` and NUL
+is fine.
+
+**Debug mode** (`debug=`) is for containers without a shell. The exec runs in
+the ephemeral debug container, which shares the target's PID namespace, and
+every path is prefixed with `/proc/<pid>/root`. `<pid>` is the lowest PID whose
+`/proc/<pid>/cgroup` mentions the target's container ID (from the pod status;
+cgroup paths carry it under cgroup v1 and v2), else the lowest PID whose root
+isn't the debug container's own and that isn't `pause`. Absolute symlinks
+under `/proc/<pid>/root` would resolve against the debug container's root, so
+the scripts resolve symlinks themselves, component by component, against the
+target's. Reading another user's `/proc/<pid>/root` needs `CAP_SYS_PTRACE`;
+without it the answer is 403 `permissionDenied` saying so.
+
+**Errors** are `{error, code, reason}`: `noShell` (422, no `/bin/sh`; carries
+`debugContainer` when a reusable one runs), `noTool` (422, e.g. no `tar`:
+single files still download raw), `notFound` (404), `notDirectory`,
+`notFile` (400), `exists` (409), `permissionDenied` (403), `readOnlyFilesystem`
+(422), `noSpace` (507), `targetNotFound` (409, debug mode found no target
+process), `podNotFound`, `containerNotFound` (404), `containerNotRunning`
+(409), `forbidden` (403, RBAC), `execFailed` (502, with the command's stderr).
 
 ## Port-forwards
 

@@ -57,6 +57,9 @@ class ContainerRow extends StatelessWidget {
   /// shows while the container is running.
   final void Function(BuildContext context)? onOpenTerminal;
 
+  /// Opens the file browser for this container (null: not offered).
+  final void Function(BuildContext context)? onBrowseFiles;
+
   /// Small CPU/memory bars for the row, or null.
   final Widget? miniUsage;
 
@@ -83,6 +86,7 @@ class ContainerRow extends StatelessWidget {
     this.quiet = false,
     this.onViewLogs,
     this.onOpenTerminal,
+    this.onBrowseFiles,
     this.miniUsage,
     this.volumes = const [],
     this.portAction,
@@ -129,6 +133,8 @@ class ContainerRow extends StatelessWidget {
         ),
       if (live && _canTerminal)
         RowAction(key: ValueKey('open-terminal-${c.name}'), icon: Icons.terminal, tooltip: 'Open a shell in ${c.name} (bottom panel)', onTap: () => onOpenTerminal!(context)),
+      if (live && onBrowseFiles != null && c.isRunning && c.kind != ContainerKind.init)
+        RowAction(key: ValueKey('browse-files-${c.name}'), icon: Icons.folder_outlined, tooltip: 'Browse files in ${c.name} (bottom panel)', onTap: () => onBrowseFiles!(context)),
     ];
 
     return InspectorRow(

@@ -20,6 +20,7 @@ import '../resource_table.dart';
 import '../settings/integrations_settings.dart' show IntegrationsPage;
 import '../settings/settings_page.dart';
 import '../terminal/open_terminal.dart';
+import '../files/open_files.dart' show openPodFilesByName;
 import 'palette_commands.dart' show contextPaletteItems;
 import 'palette_items.dart';
 import '../views/saved_views_ui.dart';
@@ -180,6 +181,16 @@ List<PaletteItem> paletteItems(BuildContext context) {
         icon: _icon(Icons.edit_note),
         aliases: const ['edit', 'yaml'],
         run: () => openResourceEditor(context, d),
+      ),
+    if (app.detail case final d? when dock != null && !app.readOnly && d.type.gk == '/Pod' && d.namespace != null)
+      PaletteItem(
+        group: PaletteGroup.actions,
+        title: 'Browse Files',
+        detail: d.name,
+        typeLabel: 'Action',
+        icon: _icon(Icons.folder_outlined),
+        aliases: const ['files', 'cp', 'download', 'upload', 'container'],
+        run: () => openPodFilesByName(context, d.namespace!, d.name),
       ),
     // The inspected object's plugin actions (none on read-only contexts).
     if (app.detail case final d? when !app.readOnly)

@@ -18,6 +18,8 @@ import '../terminal/terminal_session.dart';
 import '../../state/app_state.dart';
 import '../terminal/open_terminal.dart';
 import '../terminal/terminal_tab.dart';
+import '../files/files_tab.dart';
+import '../files/files_view.dart';
 import 'log_stream_view.dart';
 import 'stream_logs_dialog.dart' show showStreamLogsDialog;
 import '../keys.dart';
@@ -82,6 +84,7 @@ class LogDockView extends StatelessWidget {
                         : switch (active) {
                             LogSession s => LogStreamView(key: ObjectKey(s), stream: s),
                             TerminalTab t => TerminalSession(key: ObjectKey(t), session: t),
+                            FilesTab f => FilesView(key: ObjectKey(f), tab: f),
                             _ => const SizedBox.shrink(),
                           },
                   ),
@@ -318,7 +321,12 @@ class _ActiveStatus extends StatelessWidget {
 
 /// Closes [tab], asking first if it is a running terminal session.
 Future<void> closeDockTab(BuildContext context, LogDock dock, DockTab tab) async {
-  if (tab.confirmClose && !await _confirmEndSessions(context, 1)) return;
+  if (tab is FilesTab && tab.confirmClose) {
+    final ok = await showConfirm(context, title: 'Cancel transfers?', message: 'Uploads and downloads in this tab will stop.', confirmLabel: 'Close');
+    if (!ok) return;
+  } else if (tab.confirmClose && !await _confirmEndSessions(context, 1)) {
+    return;
+  }
   dock.close(tab);
 }
 
@@ -371,6 +379,7 @@ class _DockTab extends StatelessWidget {
     final stream = tab is LogSession ? tab : null;
     final agg = tab is AggregateLogStream ? tab : null;
     final term = tab is TerminalTab ? tab : null;
+    final files = tab is FilesTab ? tab : null;
     return ListenableBuilder(
       listenable: tab,
       builder: (context, _) => GestureDetector(
@@ -381,7 +390,7 @@ class _DockTab extends StatelessWidget {
               ? '${stream.namespace}/${stream.label} · ${logPhaseLabel(stream)}${stream.previous ? ' · previous' : ''}'
               : term != null && term.isLocal
                   ? 'Local shell · ${term.commandLabel}${(term.container ?? '').isNotEmpty ? ' · kubectl → ${term.container}' : ''} · ${terminalPhaseLabel(term)}'
-                  : '${tab.namespace}/${tab.label} · ${term == null ? '' : '${term.commandLabel} · ${terminalPhaseLabel(term)}'}',
+                  : '${tab.namespace}/${tab.label} · ${term == null ? (files != null ? 'files${files.debugContainer != null ? ' via ${files.debugContainer}' : ''}' : '') : '${term.commandLabel} · ${terminalPhaseLabel(term)}'}',
           waitDuration: const Duration(milliseconds: 800),
           child: Hoverable(
             key: ValueKey('${stream != null ? 'log' : 'dock'}-tab-${tab.id}'),
@@ -402,7 +411,7 @@ class _DockTab extends StatelessWidget {
                   if (stream != null)
                     _Dot(color: severityColor(context, logPhaseSeverity(stream)), pulse: stream.phase == LogPhase.streaming && stream.follow)
                   else
-                    Icon(term?.isLocal ?? false ? Icons.laptop_mac : Icons.terminal, size: 13, color: severityColor(context, term == null ? Severity.neutral : terminalSeverity(term))),
+                    Icon(files != null ? Icons.folder_outlined : term?.isLocal ?? false ? Icons.laptop_mac : Icons.terminal, size: 13, color: severityColor(context, term == null ? Severity.neutral : terminalSeverity(term))),
                   if (agg != null) ...[const SizedBox(width: 5), Icon(Icons.layers_outlined, size: 13, color: theme.hintColor)],
                   const SizedBox(width: 6),
                   Flexible(
@@ -417,7 +426,7 @@ class _DockTab extends StatelessWidget {
                           ] else ...[
                             TextSpan(text: tab.pod),
                             TextSpan(
-                              text: '/${(stream is LogStream ? stream.container : null) ?? term?.container ?? ''}',
+                              text: '/${(stream is LogStream ? stream.container : null) ?? term?.container ?? files?.container ?? ''}',
                               style: TextStyle(color: theme.hintColor),
                             ),
                           ],

@@ -120,7 +120,7 @@ Future<void> openPodTerminal(BuildContext context, Json pod, {String? container}
 
 /// A small chooser; the default container is listed first and focused, so
 /// Return accepts it.
-Future<String?> pickContainer(BuildContext context, Json pod, List<PodContainer> cs) {
+Future<String?> pickContainer(BuildContext context, Json pod, List<PodContainer> cs, {String verb = 'Terminal in', IconData icon = Icons.terminal}) {
   final def = defaultTerminalContainer(pod);
   final ordered = [...cs.where((c) => c.name == def), ...cs.where((c) => c.name != def)];
   return showDialog<String>(
@@ -128,7 +128,7 @@ Future<String?> pickContainer(BuildContext context, Json pod, List<PodContainer>
     builder: (context) {
       final theme = Theme.of(context);
       return SimpleDialog(
-        title: Text('Terminal in ${dig(pod, ['metadata', 'name'])}'),
+        title: Text('$verb ${dig(pod, ['metadata', 'name'])}'),
         children: [
           for (final (i, c) in ordered.indexed)
             SimpleDialogOption(
@@ -137,7 +137,7 @@ Future<String?> pickContainer(BuildContext context, Json pod, List<PodContainer>
               child: Focus(
                 autofocus: i == 0,
                 child: Row(children: [
-                  Icon(Icons.terminal, size: 16, color: theme.hintColor),
+                  Icon(icon, size: 16, color: theme.hintColor),
                   const SizedBox(width: 10),
                   Text(c.name, style: monoStyle(context, size: 13)),
                   const SizedBox(width: 8),

@@ -117,6 +117,9 @@ machine.
   on an Argo Workflow opens the same tab for its step pods.
 - **Terminals**: open a shell in any container. k8sman tries zsh, bash, ash
   and sh. For distroless images it offers an ephemeral debug container.
+- **Files**: browse a container's filesystem in the dock, preview text
+  files, download files or folders (as tar) and upload, without `kubectl cp`.
+  Distroless containers are browsed through a debug container.
 - **Local shells** (macOS and Linux): **+** in the dock opens your login
   shell on this machine. Its `kubectl`, `helm` and `k9s` target the context
   you're viewing, without changing your kubeconfig.
