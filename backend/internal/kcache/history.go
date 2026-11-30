@@ -71,9 +71,9 @@ func (s *stream) record(t watch.EventType, prev, u *unstructured.Unstructured, m
 	if Pending(u) || prev != nil && Pending(prev) {
 		return // a stand-in: nothing to compare
 	}
-	if s.key.LabelSelector != "" && t != watch.Modified {
-		// On a label-selector watch, ADDED and DELETED also mean "started
-		// or stopped matching"; a broader stream records real ones.
+	if t != watch.Modified && s.selective(u) {
+		// On a selector watch, ADDED and DELETED also mean "started or
+		// stopped matching"; a broader stream records real ones.
 		return
 	}
 	if t == watch.Modified && prev == nil {
@@ -106,10 +106,14 @@ func (s *stream) startRelist(list *unstructured.UnstructuredList) *relist {
 	return rl
 }
 
+// selective reports whether objects like u can enter or leave the stream
+// without being created or deleted: a label selector, or a field selector
+// other than u's own name.
+func (s *stream) selective(u *unstructured.Unstructured) bool {
+	return s.key.LabelSelector != "" || s.key.FieldSelector != "" && !onlyName(s.key.FieldSelector, u.GetName())
+}
+
 func (rl *relist) finish(s *stream, list *unstructured.UnstructuredList) {
-	if s.key.LabelSelector != "" {
-		return
-	}
 	seen := make(map[string]bool, len(list.Items))
 	for i := range list.Items {
 		u := &list.Items[i]
