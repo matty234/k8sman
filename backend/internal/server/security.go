@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"slices"
 	"strings"
@@ -101,7 +102,17 @@ func (s *Server) handleSecurity(w http.ResponseWriter, r *http.Request, sc *secu
 	}
 	// Ignore rules are applied here, to this request's own result, not in
 	// the shared run: editing them takes effect on the next fetch.
-	security.ApplyIgnores(res, s.settings.SecurityIgnores(c.Context))
+	rules := s.settings.SecurityIgnores(c.Context)
+	security.ApplyIgnores(res, rules)
+	// Rules for images nothing runs any more are dropped, judged only from
+	// a complete result (a failed list could hide a workload).
+	if len(errs) == 0 {
+		if kept, pruned := security.PruneImageIgnores(res, rules); pruned {
+			if err := s.settings.SetSecurityIgnores(c.Context, kept); err != nil {
+				log.Printf("security: pruning image ignores: %v", err)
+			}
+		}
+	}
 	res.Errors = errStrings(errs)
 	httpx.WriteJSON(w, 200, res)
 }
@@ -288,6 +299,9 @@ type OperatorStatus struct {
 	HasReports bool   `json:"hasReports"`
 	Scanning   bool   `json:"scanning"`
 	Error      string `json:"error,omitempty"`
+	// Config is the operator's scan schedule and scope (nil when its
+	// Deployment can't be found).
+	Config *TrivyConfig `json:"config,omitempty"`
 }
 
 func (s *Server) handleScannerStatus(w http.ResponseWriter, r *http.Request, sc *security.Scanner) {
@@ -310,6 +324,7 @@ func (s *Server) handleScannerStatus(w http.ResponseWriter, r *http.Request, sc 
 			op.HasReports = len(l.Items) > 0
 			op.Scanning = !op.HasReports
 		}
+		op.Config = trivyConfig(ctx, c, res["clustercompliancereports"], tv)
 	}
 	httpx.WriteJSON(w, 200, map[string]any{
 		"operator":    op,

@@ -126,6 +126,9 @@ type Finding struct {
 	Objects     []ObjectRef `json:"objects"`
 	// Checks lists the failing sub-checks (workload hardening).
 	Checks []string `json:"checks,omitempty"`
+	// Fingerprint is what an ignore rule accepts (see IgnoreRule.Accepted):
+	// for a vulnerable image, its critical and high CVE IDs, sorted.
+	Fingerprint []string `json:"fingerprint,omitempty"`
 }
 
 // Category summarises the findings of one category for the tiles.

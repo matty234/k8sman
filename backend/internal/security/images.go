@@ -2,6 +2,7 @@ package security
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -295,7 +296,7 @@ func (a *analyzer) images() {
 				}
 			}
 			s.TopCVEs = dedupeCVEs(cs, topCVEsPerImage)
-			a.imageFinding(s)
+			a.imageFinding(s, g.cves)
 		}
 		a.res.Images = append(a.res.Images, *s)
 	}
@@ -358,7 +359,7 @@ func ImageSeverity(c VulnCounts) string {
 	return ""
 }
 
-func (a *analyzer) imageFinding(s *ImageSummary) {
+func (a *analyzer) imageFinding(s *ImageSummary, cves []CVE) {
 	sev := ImageSeverity(s.Counts)
 	if sev == "" {
 		return
@@ -388,7 +389,19 @@ func (a *analyzer) imageFinding(s *ImageSummary) {
 	a.add(Finding{ID: "images.vulnerable/" + s.Image, Check: "images.vulnerable", Severity: sev, Category: CatImages,
 		Title: title, Detail: detail,
 		Remediation: "Rebuild on a patched base image or bump to a release that includes the fixed package versions, then redeploy.",
-		Objects:     s.Workloads})
+		Objects:     s.Workloads, Fingerprint: cveFingerprint(cves)})
+}
+
+// cveFingerprint is the sorted, unique IDs of the critical and high CVEs.
+func cveFingerprint(cs []CVE) []string {
+	out := []string{}
+	for _, c := range cs {
+		if c.Severity == "critical" || c.Severity == "high" {
+			out = append(out, c.ID)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 func failingChecks(r *unstructured.Unstructured, field string) (crit, high []string) {

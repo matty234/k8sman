@@ -117,8 +117,28 @@ Future<(AppState, FakeSecurityApi)> pumpSecurity(
   return (app, source);
 }
 
+const trivyConfigJson = {
+  'namespace': 'trivy-system',
+  'deployment': 'trivy-operator',
+  'version': '0.36.1',
+  'reportTTL': '24h',
+  'concurrentScanJobs': 3,
+  'scanJobTimeout': '10m',
+  'scanners': [
+    {'name': 'Vulnerabilities', 'enabled': true},
+    {'name': 'Exposed secrets', 'enabled': true},
+    {'name': 'SBOM', 'enabled': false},
+  ],
+  'currentRevisionsOnly': true,
+  'excludeNamespaces': ['analyses', 'some-very-long-namespace-name-to-wrap'],
+  'compliance': [
+    {'name': 'k8s-nsa-1.0', 'cron': '0 */6 * * *'},
+    {'name': 'k8s-pss-baseline-0.1', 'cron': '0 */6 * * *'},
+  ],
+};
+
 Json scannerJson({bool operator = true, bool scanning = false, bool trivy = false}) => {
-      'operator': {'installed': operator, 'reports': operator ? ['vulnerabilityreports'] : [], 'hasReports': operator && !scanning, 'scanning': operator && scanning},
+      'operator': {'installed': operator, 'reports': operator ? ['vulnerabilityreports'] : [], 'hasReports': operator && !scanning, 'scanning': operator && scanning, if (operator) 'config': trivyConfigJson},
       'trivy': trivy ? {'available': true, 'path': '/opt/homebrew/bin/trivy', 'version': '0.57.1'} : {'available': false, 'hint': 'Install trivy (`brew install trivy`) to scan images on demand.'},
       'installHint': 'Install trivy (`brew install trivy`) to scan images on demand.',
     };
@@ -160,6 +180,7 @@ void main() {
     expect(find.text('security-demo-overprivileged'), findsOneWidget);
     expect(find.textContaining('Trivy Operator '), findsOneWidget);
     expect(find.textContaining('brew install trivy'), findsOneWidget);
+    expect(find.textContaining('every 24h (report TTL)'), findsOneWidget);
   });
 
   testWidgets('has its own scope: defaults to all namespaces, ignores app.namespace, picker refetches', (tester) async {

@@ -124,6 +124,10 @@ class SecFinding {
   final List<ObjectRef> objects;
   final List<String> checks;
 
+  /// What a pinned ignore rule accepts: for a vulnerable image, its critical
+  /// and high CVE IDs.
+  final List<String> fingerprint;
+
   const SecFinding({
     required this.id,
     required this.check,
@@ -135,6 +139,7 @@ class SecFinding {
     required this.objects,
     this.namespace,
     this.checks = const [],
+    this.fingerprint = const [],
   });
 
   factory SecFinding.fromJson(Json j) => SecFinding(
@@ -148,6 +153,7 @@ class SecFinding {
         namespace: asStr(j['namespace']).isEmpty ? null : asStr(j['namespace']),
         objects: [for (final o in _maps(j['objects'])) refFromJson(o)],
         checks: [for (final c in (j['checks'] as List? ?? const [])) '$c'],
+        fingerprint: [for (final c in (j['fingerprint'] as List? ?? const [])) '$c'],
       );
 }
 
@@ -164,7 +170,17 @@ class SecIgnoreRule {
 
   /// Who added it: '' the user, 'claude' Claude Code through the MCP server.
   final String by;
-  const SecIgnoreRule({required this.check, this.namespace, this.kind, this.name, this.reason = '', this.at = '', this.by = ''});
+
+  /// Pins the rule to the finding with this ID as it was when ignored: it
+  /// applies only while the finding's fingerprint is within [accepted], so a
+  /// new CVE brings the finding back.
+  final String? finding;
+  final List<String> accepted;
+  const SecIgnoreRule({required this.check, this.namespace, this.kind, this.name, this.reason = '', this.at = '', this.by = '', this.finding, this.accepted = const []});
+
+  /// This rule stamped with [at].
+  SecIgnoreRule withAt(String at) =>
+      SecIgnoreRule(check: check, namespace: namespace, kind: kind, name: name, reason: reason, at: at, by: by, finding: finding, accepted: accepted);
 
   bool get byClaude => by == 'claude';
 
@@ -176,6 +192,8 @@ class SecIgnoreRule {
         reason: asStr(j['reason']),
         at: asStr(j['at']),
         by: asStr(j['by']),
+        finding: asStr(j['finding']).isEmpty ? null : asStr(j['finding']),
+        accepted: [for (final c in (j['accepted'] as List? ?? const [])) '$c'],
       );
 
   Json toJson() => {
@@ -186,17 +204,22 @@ class SecIgnoreRule {
         if (reason.isNotEmpty) 'reason': reason,
         if (at.isNotEmpty) 'at': at,
         if (by.isNotEmpty) 'by': by,
+        if (finding != null) 'finding': finding,
+        if (accepted.isNotEmpty) 'accepted': accepted,
       };
 
   bool get isObject => kind != null && name != null;
 
-  bool sameTarget(SecIgnoreRule o) => check == o.check && namespace == o.namespace && kind == o.kind && name == o.name;
+  bool sameTarget(SecIgnoreRule o) => check == o.check && namespace == o.namespace && kind == o.kind && name == o.name && finding == o.finding;
+
+  /// Whether the rule's pin (if any) covers [f] as it is now.
+  bool _accepts(SecFinding f) => finding == null || (finding == f.id && f.fingerprint.every(accepted.contains));
 
   bool _coversObject(ObjectRef o) => isObject && o.kind == kind && o.name == name && (namespace == null || namespace == o.namespace);
 
   /// Whether this rule contributes to ignoring [f].
   bool relevantTo(SecFinding f) {
-    if (check != f.check) return false;
+    if (check != f.check || !_accepts(f)) return false;
     return isObject ? f.objects.any(_coversObject) : (namespace == null || namespace == f.namespace);
   }
 
@@ -211,7 +234,7 @@ class SecIgnoreRule {
 /// namespace), or object rules that between them cover every one of its
 /// objects. Mirrors the backend's `security.Ignoring`.
 bool ignoredBy(List<SecIgnoreRule> rules, SecFinding f) {
-  final mine = [for (final r in rules) if (r.check == f.check) r];
+  final mine = [for (final r in rules) if (r.check == f.check && r._accepts(f)) r];
   if (mine.any((r) => !r.isObject && (r.namespace == null || r.namespace == f.namespace))) return true;
   return f.objects.isNotEmpty && f.objects.every((o) => mine.any((r) => r._coversObject(o)));
 }
@@ -483,11 +506,65 @@ class SecurityData {
   int countAll(SecSeverity s) => categories.fold(0, (n, c) => n + c.count(s));
 }
 
+/// The Trivy Operator's scan schedule and scope, from its Deployment's
+/// environment (mirrors the backend's `TrivyConfig`).
+class TrivyConfig {
+  final String namespace;
+  final String deployment;
+  final String? version;
+
+  /// How long a report lives before the operator deletes it and rescans
+  /// (null = not set: the operator's default).
+  final String? reportTTL;
+  final int? concurrentScanJobs;
+  final String? scanJobTimeout;
+  final List<({String name, bool enabled})> scanners;
+  final bool? currentRevisionsOnly;
+  final List<String> targetNamespaces;
+  final List<String> excludeNamespaces;
+  final List<({String name, String cron})> compliance;
+  final String? error;
+
+  const TrivyConfig({
+    required this.namespace,
+    required this.deployment,
+    this.version,
+    this.reportTTL,
+    this.concurrentScanJobs,
+    this.scanJobTimeout,
+    this.scanners = const [],
+    this.currentRevisionsOnly,
+    this.targetNamespaces = const [],
+    this.excludeNamespaces = const [],
+    this.compliance = const [],
+    this.error,
+  });
+
+  static String? _opt(Object? v) => asStr(v).isEmpty ? null : asStr(v);
+  static List<String> _strs(Object? v) => [for (final s in (v as List? ?? const [])) '$s'];
+
+  factory TrivyConfig.fromJson(Json j) => TrivyConfig(
+        namespace: asStr(j['namespace']),
+        deployment: asStr(j['deployment']),
+        version: _opt(j['version']),
+        reportTTL: _opt(j['reportTTL']),
+        concurrentScanJobs: (j['concurrentScanJobs'] as num?)?.toInt(),
+        scanJobTimeout: _opt(j['scanJobTimeout']),
+        scanners: [for (final s in _maps(j['scanners'])) (name: asStr(s['name']), enabled: s['enabled'] == true)],
+        currentRevisionsOnly: j['currentRevisionsOnly'] as bool?,
+        targetNamespaces: _strs(j['targetNamespaces']),
+        excludeNamespaces: _strs(j['excludeNamespaces']),
+        compliance: [for (final c in _maps(j['compliance'])) (name: asStr(c['name']), cron: asStr(c['cron']))],
+        error: _opt(j['error']),
+      );
+}
+
 class ScannerStatus {
   final bool operatorInstalled;
   final bool operatorHasReports;
   final bool operatorScanning;
   final List<String> operatorReports;
+  final TrivyConfig? operatorConfig;
   final bool trivyAvailable;
   final String? trivyPath;
   final String? trivyVersion;
@@ -498,6 +575,7 @@ class ScannerStatus {
     this.operatorHasReports = false,
     this.operatorScanning = false,
     this.operatorReports = const [],
+    this.operatorConfig,
     this.trivyAvailable = false,
     this.trivyPath,
     this.trivyVersion,
@@ -512,6 +590,7 @@ class ScannerStatus {
       operatorHasReports: op['hasReports'] == true,
       operatorScanning: op['scanning'] == true,
       operatorReports: [for (final r in (op['reports'] as List? ?? const [])) '$r'],
+      operatorConfig: op['config'] is Map ? TrivyConfig.fromJson(asMap(op['config'])) : null,
       trivyAvailable: t['available'] == true,
       trivyPath: t['path'] as String?,
       trivyVersion: asStr(t['version']).isEmpty ? null : asStr(t['version']),

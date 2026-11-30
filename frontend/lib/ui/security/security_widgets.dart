@@ -939,7 +939,60 @@ class ScannerSources extends StatelessWidget {
                   TextSpan(text: s.installHint.replaceAll('`', ''), style: hint),
                 ])),
               );
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [op, ?cli]);
+    final cfg = installed ? s?.operatorConfig : null;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      op,
+      if (cfg != null) Padding(padding: const EdgeInsets.only(left: 23), child: TrivySchedule(config: cfg)),
+      ?cli,
+    ]);
+  }
+}
+
+/// The Trivy Operator's scan schedule: when it rescans, what it scans, where.
+class TrivySchedule extends StatelessWidget {
+  final TrivyConfig config;
+  const TrivySchedule({super.key, required this.config});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final hint = theme.textTheme.bodySmall?.copyWith(color: theme.hintColor);
+    final bold = theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600);
+    final c = config;
+
+    Widget row(String label, String text) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 1),
+          child: Text.rich(TextSpan(children: [TextSpan(text: '$label: ', style: bold), TextSpan(text: text, style: hint)])),
+        );
+
+    final jobs = [
+      if (c.concurrentScanJobs != null) 'up to ${c.concurrentScanJobs} scan jobs at once',
+      if (c.scanJobTimeout != null) '${c.scanJobTimeout} timeout',
+    ];
+    final rescan = c.reportTTL != null
+        ? 'every ${c.reportTTL} (report TTL), and whenever a workload changes'
+        : 'whenever a workload changes (report TTL not set: operator default)';
+    final on = [for (final s in c.scanners) if (s.enabled) s.name];
+    final off = [for (final s in c.scanners) if (!s.enabled) s.name];
+    final scope = [
+      c.targetNamespaces.isEmpty ? 'all namespaces' : c.targetNamespaces.join(', '),
+      if (c.excludeNamespaces.isNotEmpty) 'except ${c.excludeNamespaces.join(', ')}',
+    ].join(' ');
+    final crons = <String, List<String>>{};
+    for (final r in c.compliance) {
+      crons.putIfAbsent(r.cron.isEmpty ? 'no schedule' : r.cron, () => []).add(r.name);
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        row('Rescans', '$rescan${jobs.isEmpty ? '' : '; ${jobs.join(', ')}'}.'),
+        if (c.scanners.isNotEmpty) row('Scanners', '${on.isEmpty ? 'none' : on.join(', ')}${off.isEmpty ? '' : ' (off: ${off.join(', ')})'}'),
+        row('Scope', '$scope${c.currentRevisionsOnly == true ? '; current revisions only' : ''}'),
+        for (final e in crons.entries) row('Compliance', '${e.value.join(', ')} on cron ${e.key}'),
+        Text('From ${c.namespace}/${c.deployment}${c.version != null ? ' (v${c.version})' : ''}${c.error != null ? '. Partly unreadable: ${c.error}' : ''}',
+            style: hint?.copyWith(fontSize: (hint.fontSize ?? 12) - 1)),
+      ]),
+    );
   }
 }
 

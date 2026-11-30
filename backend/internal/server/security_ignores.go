@@ -104,6 +104,9 @@ func checkIgnoreRules(rules []security.IgnoreRule) error {
 		if len(g.Check) > 100 || len(g.Namespace) > 253 || len(g.Kind) > 253 || len(g.Name) > 253 || len(g.Reason) > 1000 || len(g.By) > 40 {
 			return httpx.BadRequest("a rule field is too long")
 		}
+		if len(g.Finding) > 1000 || len(g.Accepted) > 5000 || slices.ContainsFunc(g.Accepted, func(a string) bool { return len(a) > 200 }) {
+			return httpx.BadRequest("a rule's accepted fingerprint is too long")
+		}
 		if g.At == "" {
 			g.At = now
 		}

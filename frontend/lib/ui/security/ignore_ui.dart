@@ -62,7 +62,9 @@ class _IgnoreDialogState extends State<_IgnoreDialog> {
       switch (_scope) {
         case _Scope.finding when _canTarget(f):
           for (final o in f.objects) {
-            add(SecIgnoreRule(check: f.check, namespace: o.namespace, kind: o.kind, name: o.name, reason: reason));
+            // Pinned to the CVEs seen now, so a new one brings the finding back.
+            add(SecIgnoreRule(
+                check: f.check, namespace: o.namespace, kind: o.kind, name: o.name, reason: reason, finding: f.fingerprint.isEmpty ? null : f.id, accepted: f.fingerprint));
           }
         case _Scope.finding || _Scope.namespace:
           add(SecIgnoreRule(check: f.check, namespace: f.namespace, reason: reason));

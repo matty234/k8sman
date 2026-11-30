@@ -9,7 +9,6 @@ import '../../util/k8s.dart';
 import '../../util/text.dart';
 import '../kubectl_menu.dart' show kubectlEnvOf;
 import '../security/ignore_ui.dart';
-import '../security/security_api.dart' show SecIgnoreRule;
 import '../security/security_widgets.dart' show RefLink;
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -123,7 +122,7 @@ class _UpgradeViewState extends State<UpgradeView> {
     if (rules == null || !mounted) return;
     final at = DateTime.now().toUtc().toIso8601String();
     await _changeIgnores(() => source.addIgnores([
-          for (final r in rules) SecIgnoreRule(check: r.check, namespace: r.namespace, kind: r.kind, name: r.name, reason: r.reason, at: at),
+          for (final r in rules) r.withAt(at),
         ]));
   }
 
