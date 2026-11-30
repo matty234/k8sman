@@ -1,5 +1,6 @@
 import Cocoa
 import FlutterMacOS
+import UniformTypeIdentifiers
 
 /// Hosts the Flutter view on top of a sidebar-material NSVisualEffectView so
 /// regions Flutter leaves transparent (the resource nav) get native vibrancy.
@@ -265,6 +266,11 @@ class MainFlutterWindow: NSWindow {
     }
   }
 
+  /// The content types for file extensions; empty (allow any) for none.
+  private func contentTypes(_ extensions: [String]) -> [UTType] {
+    extensions.compactMap { UTType(filenameExtension: $0) }
+  }
+
   private func chooseYaml(result: @escaping FlutterResult) {
     let panel = NSOpenPanel()
     panel.title = "Choose a YAML file"
@@ -272,7 +278,7 @@ class MainFlutterWindow: NSWindow {
     panel.canChooseFiles = true
     panel.canChooseDirectories = false
     panel.allowsMultipleSelection = false
-    panel.allowedFileTypes = ["yaml", "yml"]
+    panel.allowedContentTypes = contentTypes(["yaml", "yml"])
     panel.beginSheetModal(for: self) { response in
       result(response == .OK ? panel.url?.path : nil)
     }
@@ -285,7 +291,7 @@ class MainFlutterWindow: NSWindow {
     panel.title = prompt
     panel.prompt = prompt
     panel.nameFieldStringValue = suggestedName
-    panel.allowedFileTypes = extensions.isEmpty ? nil : extensions  // empty: any (file browser downloads)
+    panel.allowedContentTypes = contentTypes(extensions)  // empty: any (file browser downloads)
     panel.canCreateDirectories = true
     panel.beginSheetModal(for: self) { response in
       result(response == .OK ? panel.url?.path : nil)

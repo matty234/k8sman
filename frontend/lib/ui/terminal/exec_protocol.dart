@@ -187,7 +187,9 @@ abstract class ExecTransport {
   ExecConnection connect(ExecRequest request);
 
   /// Adds an ephemeral debug container and waits for it to run. Returns its name.
-  Future<String> createDebugContainer({required String namespace, required String pod, String? targetContainer, required String image});
+  /// Adds a debug container; [note] says how it differs from a plain one
+  /// (e.g. a non-root user the pod requires).
+  Future<({String name, String? note})> createDebugContainer({required String namespace, required String pod, String? targetContainer, required String image});
 }
 
 /// Builds the transport for an [ApiClient]. Tests may replace this.
@@ -208,7 +210,7 @@ class WsExecTransport implements ExecTransport {
   ExecConnection connect(ExecRequest request) => _WsExecConnection(IOWebSocketChannel.connect(request.uri(base()), headers: headers()));
 
   @override
-  Future<String> createDebugContainer({required String namespace, required String pod, String? targetContainer, required String image}) async {
+  Future<({String name, String? note})> createDebugContainer({required String namespace, required String pod, String? targetContainer, required String image}) async {
     final res = await _http.post(
       base().replace(path: '/api/debug-container'),
       headers: {...headers(), 'Content-Type': 'application/json'},
@@ -222,7 +224,8 @@ class WsExecTransport implements ExecTransport {
       throw ApiException(res.statusCode, res.body);
     }
     if (j is! Map) throw ApiException(res.statusCode, res.body);
-    return '${j['name']}';
+    final note = j['note'];
+    return (name: '${j['name']}', note: note is String && note.isNotEmpty ? note : null);
   }
 }
 

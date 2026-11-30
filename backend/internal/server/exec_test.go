@@ -123,3 +123,26 @@ func TestReadOnlyRefusesExecAndDebug(t *testing.T) {
 		}
 	}
 }
+
+func TestNonRootDebugUser(t *testing.T) {
+	uid := int64(1000)
+	pod := func(psc *corev1.PodSecurityContext, csc *corev1.SecurityContext) *corev1.Pod {
+		return &corev1.Pod{Spec: corev1.PodSpec{SecurityContext: psc, Containers: []corev1.Container{{Name: "app", SecurityContext: csc}}}}
+	}
+	for _, tc := range []struct {
+		name string
+		pod  *corev1.Pod
+		uid  int64
+		ok   bool
+	}{
+		{"no security context", pod(nil, nil), 0, false},
+		{"pod user set", pod(&corev1.PodSecurityContext{RunAsNonRoot: new(true), RunAsUser: &uid}, nil), 0, false},
+		{"non-root, target user", pod(&corev1.PodSecurityContext{RunAsNonRoot: new(true)}, &corev1.SecurityContext{RunAsUser: &uid}), 1000, true},
+		{"non-root, no user anywhere", pod(&corev1.PodSecurityContext{RunAsNonRoot: new(true)}, nil), defaultNonRootUID, true},
+	} {
+		got, ok := nonRootDebugUser(tc.pod, "app")
+		if got != tc.uid || ok != tc.ok {
+			t.Errorf("%s: got (%d, %v), want (%d, %v)", tc.name, got, ok, tc.uid, tc.ok)
+		}
+	}
+}

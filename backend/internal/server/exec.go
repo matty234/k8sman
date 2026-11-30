@@ -474,7 +474,7 @@ func (s *Server) handleDebugContainer(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
 
-	name, err := s.addDebugContainer(ctx, c, req)
+	name, note, err := s.addDebugContainer(ctx, c, req)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -484,16 +484,16 @@ func (s *Server) handleDebugContainer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("debug container %s added to %s/%s (image %s, target %q)", name, req.Namespace, req.Pod, req.Image, req.TargetContainer)
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"name": name, "image": req.Image, "context": c.Context})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"name": name, "image": req.Image, "note": note, "context": c.Context})
 }
 
-func (s *Server) addDebugContainer(ctx context.Context, c *cluster.Clients, req DebugContainerRequest) (string, error) {
+func (s *Server) addDebugContainer(ctx context.Context, c *cluster.Clients, req DebugContainerRequest) (name, note string, err error) {
 	debugMu.Lock()
 	defer debugMu.Unlock()
 	pods := c.Typed.CoreV1().Pods(req.Namespace)
 	pod, err := pods.Get(ctx, req.Pod, metav1.GetOptions{})
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if req.TargetContainer != "" {
 		found := false
@@ -501,10 +501,10 @@ func (s *Server) addDebugContainer(ctx context.Context, c *cluster.Clients, req 
 			found = found || ct.Name == req.TargetContainer
 		}
 		if !found {
-			return "", httpx.BadRequest("target container %q not found in pod %s", req.TargetContainer, req.Pod)
+			return "", "", httpx.BadRequest("target container %q not found in pod %s", req.TargetContainer, req.Pod)
 		}
 	}
-	name := debugContainerName(pod)
+	name = debugContainerName(pod)
 	pod.Spec.EphemeralContainers = append(pod.Spec.EphemeralContainers, corev1.EphemeralContainer{
 		EphemeralContainerCommon: corev1.EphemeralContainerCommon{
 			Name:                     name,
@@ -516,14 +516,62 @@ func (s *Server) addDebugContainer(ctx context.Context, c *cluster.Clients, req 
 		},
 		TargetContainerName: req.TargetContainer,
 	})
-	if req.ptrace {
-		last := &pod.Spec.EphemeralContainers[len(pod.Spec.EphemeralContainers)-1]
+	last := &pod.Spec.EphemeralContainers[len(pod.Spec.EphemeralContainers)-1]
+	if uid, ok := nonRootDebugUser(pod, req.TargetContainer); ok {
+		// The pod requires non-root and doesn't say which user: a root image
+		// (busybox, netshoot) would fail with CreateContainerConfigError and,
+		// since ephemeral containers can't be removed, stay in the pod for
+		// good. Run as the target's user instead, locked down enough for the
+		// restricted Pod Security level. Added capabilities would not take
+		// effect for a non-root user, so SYS_PTRACE is left out.
+		f := false
+		last.SecurityContext = &corev1.SecurityContext{
+			RunAsUser:                &uid,
+			RunAsNonRoot:             new(true),
+			AllowPrivilegeEscalation: &f,
+			Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
+		}
+		note = fmt.Sprintf("this pod requires non-root, so the debug container runs as user %d", uid)
+		if req.TargetContainer != "" && targetUser(pod, req.TargetContainer) != nil {
+			note += fmt.Sprintf(" (same as %s)", req.TargetContainer)
+		}
+		note += "; tools that need root won't work"
+	} else if req.ptrace {
 		last.SecurityContext = &corev1.SecurityContext{Capabilities: &corev1.Capabilities{Add: []corev1.Capability{"SYS_PTRACE"}}}
 	}
 	if _, err := pods.UpdateEphemeralContainers(ctx, req.Pod, pod, metav1.UpdateOptions{}); err != nil {
-		return "", err
+		return "", "", err
 	}
-	return name, nil
+	return name, note, nil
+}
+
+// defaultNonRootUID is the user a non-root debug container runs as when the
+// target container doesn't name one (distroless's "nonroot").
+const defaultNonRootUID int64 = 65532
+
+// nonRootDebugUser says whether a debug container in pod needs an explicit
+// non-root user, and which: the pod sets runAsNonRoot without a pod-level
+// runAsUser (which the ephemeral container would inherit). The user is the
+// target container's runAsUser when it has a non-zero one.
+func nonRootDebugUser(pod *corev1.Pod, target string) (int64, bool) {
+	psc := pod.Spec.SecurityContext
+	if psc == nil || psc.RunAsNonRoot == nil || !*psc.RunAsNonRoot || (psc.RunAsUser != nil && *psc.RunAsUser != 0) {
+		return 0, false
+	}
+	if u := targetUser(pod, target); u != nil {
+		return *u, true
+	}
+	return defaultNonRootUID, true
+}
+
+// targetUser is the container's own non-zero runAsUser, if any.
+func targetUser(pod *corev1.Pod, target string) *int64 {
+	for _, c := range pod.Spec.Containers {
+		if c.Name == target && c.SecurityContext != nil && c.SecurityContext.RunAsUser != nil && *c.SecurityContext.RunAsUser != 0 {
+			return c.SecurityContext.RunAsUser
+		}
+	}
+	return nil
 }
 
 // debugContainerName returns debugger, debugger-2, ... (first unused).

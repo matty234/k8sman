@@ -175,8 +175,9 @@ class TerminalTab extends DockTab {
     notifyListeners();
     terminal.write('\x1b[2mStarting debug container ($image)…\x1b[0m\r\n');
     try {
-      final name = await transport.createDebugContainer(namespace: namespace, pod: pod, targetContainer: target, image: image);
+      final (:name, :note) = await transport.createDebugContainer(namespace: namespace, pod: pod, targetContainer: target, image: image);
       if (_disposed) return;
+      if (note != null) terminal.write('\x1b[33mNote: $note.\x1b[0m\r\n');
       debugTarget = target;
       container = name;
       _request = _request.copyWith(container: name, clearCommand: true, shell: 'auto');
