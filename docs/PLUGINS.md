@@ -254,6 +254,76 @@ actions, it never reaches `exec`, `attach`, `portforward`, `proxy`, `log`
 and the other denied subresources, nor any subresource of Secrets and
 ServiceAccounts, and it belongs to a kind, not to `"*"`.
 
+### History charts
+
+*Since 0.2.26: set `minAppVersion: 0.2.26` (older apps reject the block).*
+A `chart` block draws Prometheus history with the app's own history chart:
+the range picker of the core charts (10m, 15m, 1h, 6h, 1d, 1w; the
+Prometheus settings choose the first), hover values, and the object's
+events as ticks. It needs `permissions.prometheus: true`. Each series is a
+PromQL query of its own (a CEL string, like a metric's) or one of the
+kind's `metrics`, run as a range query:
+
+```yaml
+minAppVersion: 0.2.26
+permissions:
+  read: [kubevirt.io/VirtualMachineInstance]
+  prometheus: true
+kinds:
+  kubevirt.io/VirtualMachineInstance:
+    variables:
+      sel: '"{namespace=" + promQuote(ns) + ", name=" + promQuote(object.metadata.name) + "}"'
+    metrics:
+      memory: {query: '"sum(kubevirt_vmi_memory_used_bytes" + variables.sel + ")"'}
+      memoryTotal: {query: '"sum(kubevirt_vmi_memory_domain_bytes" + variables.sel + ")"'}
+    panel:
+      sections:
+        - title: Usage history
+          blocks:
+            - type: chart
+              label: CPU
+              format: cores
+              max: double(object.status.currentCPUTopology.cores)   # a faint ceiling line
+              events: true                                           # the VMI's events on the time axis
+              series:
+                - label: used
+                  query: '"sum(rate(kubevirt_vmi_cpu_usage_seconds_total" + variables.sel + "[" + rateWindow + "]))"'
+            - type: chart
+              label: Memory
+              format: bytes
+              series:
+                - {label: used, metric: memory}                      # metrics.memory's query, over time
+                - {label: domain total, metric: memoryTotal, style: dashed}
+            - type: chart
+              label: Received
+              format: bytesPerSecond
+              series:
+                - labelFrom: interface                               # one series per interface
+                  query: '"sum by (interface) (rate(kubevirt_vmi_network_receive_bytes_total" + variables.sel + "[" + rateWindow + "]))"'
+```
+
+The panel renders the block's `label`, `format` and `max`; the series are
+fetched only when the chart is on screen (its section open), for the
+window the picker shows. The charts of a section share one picker. The
+host picks the step (about 240 points: 15s for 1h) and evaluates each
+query with **`rateWindow`**, the rate window the core charts use for that
+step (at least four steps and `2m`: `2m` for 1h, `6m` for 6h, `24m` for
+1d), so `rate(x[" + rateWindow + "])` stays smooth at every range; a
+`[5m]` written in a query (as in a reused metric) stays as it is. Chart
+queries see `object`, `ns`, `context`, `variables` and `rateWindow`, not
+`now`, `related` or `metrics`. Answers are cached for 15 seconds per
+query and window. A chart draws at most 10 series (the rest are left out,
+with a note); without Prometheus the first chart of the section says so
+quietly, and the rest of the panel renders.
+
+`format` is `number` (default), `percent` (a 0–1 ratio), `bytes`,
+`bytesPerSecond` or `cores`. A series' `style` is `data` (default), or
+`line` or `dashed` for a reference line (a limit, a request) drawn faint
+and left out of the "now" readout. Naming: `label`; with `labelFrom`, each
+series of the result is named by that label's value (after `label` when
+both are set); without either, the chart's label. A `metric` series uses
+the metric's `instance`; a `query` series may set its own.
+
 ### Patch actions
 
 A patch action changes the object it is offered for, through the app's own
@@ -633,7 +703,15 @@ subresources:                 # since 0.2.22: what subresource GETs answer, by
   default/fedora/filesystemlist:   # namespace/name/subresource, name/subresource or subresource
     items:
       - {mountPoint: /, fileSystemType: ext4, usedBytes: 2147483648, totalBytes: 10737418240}
+ranges:                       # since 0.2.26: chart range queries (rateWindow as for 1h: 2m)
+  'sum(rate(kubevirt_vmi_cpu_usage_seconds_total{namespace="default", name="fedora"}[2m]))':
+    - {labels: {}, values: [0.2, 0.25, 0.9, 0.4]}   # spread over the window, ending at now
 ```
+
+A chart query without an answer in `ranges` draws its `metrics` answer as a
+flat line, so a series that reuses a metric needs nothing more. A snapshot
+shows each chart's data over the last hour: the queries it ran and, per
+series, its name, point count and last value (not every point).
 
 A subresource call with no answer in `subresources` fails, as one without
 a guest agent does, so a fixture can show both.
@@ -1387,6 +1465,7 @@ only host tab in v1; more may be added later).
 | `table` | compact table | `rows` **CEL** list; `columns`: list of `{name, value` **CEL** (sees `item`)`, type, link, mono: bool, detail: bool, severity` **CEL** (sees `item`)`}`; `sortBy` (column name), `descending`, `limit` (default 20, "Show all" beyond), `empty` (text). A `detail` column is drawn on its own line under its row, across the table |
 | `settings` | `KeyValueTable` | `value` **CEL**: a map of any depth, flattened into sorted `path → value` rows; `limit` (default 14, at most 50; "and N more" beyond), `empty` (text). See below |
 | `bar` | `UsageBar` | `label`, `value` **CEL** number, `max` **CEL** number, `format`: `number`, `quantity` (SI: 34.4G), `bytes` (binary: 32 GiB) or `percent`; amber from 80%, red from 90% |
+| `chart` | `MetricHistoryChart` | since 0.2.26 (needs `permissions.prometheus`): `label` (title), `series`: list of `{label, labelFrom, query` **CEL** string (may read `rateWindow`) **or** `metric` (a metrics name)`, instance, style}` (`style`: `data`, `line` or `dashed`), `max` **CEL** number (a ceiling line), `format`: `number`, `percent` (0–1), `bytes`, `bytesPerSecond` or `cores`; `events` (bool): the object's events on the time axis. One range picker per section; see [History charts](#history-charts) |
 | `code` | `CodeBlock` | `value` **CEL**: a string, or any value, shown as YAML (JSON with `language: json`); `language`: `text`, `yaml`, `json` or `shell` |
 | `json` | `JsonTree` | `value` **CEL**, any value |
 | `message` | `InlineMessage` / `Callout` | `text` **CEL** string, `severity`: `info`, `warning` or `error`; `title` **CEL** string, optional: a warning or error with a title is a callout headed by it, the text under it |
@@ -1545,6 +1624,7 @@ must still have one type; use `dyn()` to mix (as in the Karpenter column).
 | `item` | `dyn` (a map for a related filter) | | | `table` columns: the row | | a related `filter`: the candidate |
 | `row` | `dyn` | | | `table` columns | | |
 | `input` | `map(string, dyn)` | | | | patch `body`, `validate` | |
+| `rateWindow` | `string`, since 0.2.26: the rate window for the chart's step (`"2m"` for 1h) | | | `chart` series `query` only | | |
 
 `item` is the element being evaluated, in table columns and related filters
 alike. `row` is its **deprecated** alias in table columns: it works for all of
@@ -1638,6 +1718,15 @@ object's subresource with the user's credentials, each in
 absent (with a note) when the call fails or takes too long (a few seconds
 for a render's calls together); answers and errors are cached for 10 s per
 path. See [Subresource data](#subresource-data).
+
+**History** (`chart` blocks, since 0.2.26, needs `permissions.prometheus`):
+range queries through the Prometheus module (`prom.QueryRangeAt`, the
+limits of `/api/prom/query_range`), asked for by the UI with
+`GET /api/plugins/chart?<resource>&name&plugin&chart=<ref>&range=<s>&end=<unix>`
+when a chart is on screen. The host evaluates the series' queries for the
+object (with `rateWindow`) and answers `{series: [{name, style, points}],
+start, end, step, notes}`; at most 10 series, cached 15 s per query and
+window (windows end on a step). See [History charts](#history-charts).
 
 **Permissions** in `plugin.yaml`:
 
@@ -2819,6 +2908,34 @@ warns when it doesn't).
 - Deny lists (`deniedSubresources`, `deniedCreateKinds`,
   `deniedCreateGroups` in `manifest.go`) are load errors and are checked
   again when an action is built.
+
+### Chart blocks (0.2.26)
+
+An addition after the freeze, for the KubeVirt plugin's graphs: the
+`chart` block (`label`, `series`, `max`, `format`, `events`), the
+`ChartSeries` type and the `rateWindow` variable; `Block.format`'s enum
+gains `bytesPerSecond` and `cores` (the bar block still refuses them).
+Validate warns without `minAppVersion: 0.2.26` and refuses a chart
+without `permissions.prometheus` or naming a metric the kind lacks.
+
+- The panel render resolves only `label`, `format`, `max` and `events`,
+  and names the block with a ref (`<kind key>#<n>`, the n-th chart of the
+  entry). Series queries are compiled with `rateWindow` added to the
+  environment and restricted like metric queries; they are not panel
+  dependencies, so a chart doesn't make the panel refresh.
+- `GET /api/plugins/chart` re-reads the object, finds the chart by ref
+  (`Host.Chart`), picks the step (`ChartStep`: range/240, the frontend's
+  `stepFor`), ends the window on a step and runs the series in parallel
+  through `RangeLookup` (the server's `pluginLookup` over
+  `prom.QueryRangeAt`, cached 15 s; fixtures over `ranges`).
+- The UI draws it with `MetricHistoryChart` (a `MetricChartSpec` may now
+  `load` series and guides instead of building a query): data series as
+  the core charts draw theirs, `line`/`dashed` series and `max` as faint
+  guides (held to the core rule: a guide above 4× the data's peak is
+  labelled at the top instead of squashing the data). A section with
+  charts gets the `RangePicker` in its header (`PluginChartScope`);
+  `events: true` marks the object's events (`eventMarker`, split out of
+  `podMarkers`).
 
 ## The v1 freeze
 
