@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:k8sman/api/client.dart';
 import 'package:k8sman/api/models.dart';
 import 'package:k8sman/state/app_state.dart';
 import 'package:k8sman/state/table_controller.dart';
+import 'package:k8sman/ui/theme.dart';
 import 'package:provider/provider.dart';
 
 import 'support/table_fakes.dart';
@@ -150,6 +152,26 @@ void main() {
     expect(find.textContaining('svc-07', findRichText: true), findsWidgets);
     expect(find.textContaining('has been modified', findRichText: true), findsOneWidget);
     expect(find.text('Copy'), findsOneWidget);
+  });
+
+  testWidgets('a bulk run survives the table being swapped out mid-run', (tester) async {
+    final api = apiWith(names)..actionDelay = const Duration(milliseconds: 50);
+    final app = await pumpTable(tester, api, deployType);
+    await tapRow(tester, 'api');
+    await press(tester, LogicalKeyboardKey.keyA, modifier: LogicalKeyboardKey.metaLeft);
+    await tester.tap(find.byKey(const ValueKey('bulk-Restart')));
+    await tester.pump();
+    await tester.tap(find.text('Restart ${names.length}'));
+    await tester.pump();
+
+    // E.g. opening the pod inspector replaces the table while workers run.
+    await tester.pumpWidget(MultiProvider(
+      providers: [Provider<ApiClient>.value(value: api), ChangeNotifierProvider<AppState>.value(value: app)],
+      child: MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(Brightness.light), home: const Scaffold(body: SizedBox())),
+    ));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(api.actions, hasLength(names.length));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('j/k move the selection, / focuses the filter, y asks for the YAML tab', (tester) async {
