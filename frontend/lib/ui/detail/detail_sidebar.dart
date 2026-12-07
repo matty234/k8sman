@@ -17,6 +17,7 @@ import '../../state/reconnecting_watch.dart';
 import '../../util/k8s.dart';
 import '../kubectl_menu.dart';
 import '../links_ui.dart';
+import '../open_in_context.dart';
 import '../logs/open_logs.dart';
 import '../terminal/open_terminal.dart';
 import '../theme.dart';
@@ -207,6 +208,7 @@ class _LiveObjectState extends State<_LiveObject> {
             ...others.where((a) => !a.destructive),
             link,
             ResourceAction(id: 'copy-name', label: 'Copy name', icon: Icons.copy_rounded, run: (context) async => copyToClipboard(context, t.name)),
+            ...openInContextActions(app, t),
             ResourceAction(
               id: 'kubectl',
               label: 'Copy kubectl…',

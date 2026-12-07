@@ -13,6 +13,7 @@ import '../api/client.dart';
 import '../api/models.dart';
 import '../state/app_state.dart';
 import '../ui/theme.dart';
+import '../ui/compare/compare_screen.dart';
 import 'actions.dart';
 
 /// One object a bulk action applies to.
@@ -27,6 +28,9 @@ class BulkTarget {
 
   String get qualified => namespace == null ? name : '$namespace/$name';
 }
+
+/// [BulkAction.action] of "Compare": opens a diff instead of calling the backend.
+const compareActionId = 'compare';
 
 /// An action offered for a multi-selection.
 class BulkAction {
@@ -89,9 +93,14 @@ const _restartable = {'apps/Deployment', 'apps/StatefulSet', 'apps/DaemonSet'};
 /// object, so it's never offered in bulk. Empty when the backend is
 /// read-only.
 List<BulkAction> bulkActionsFor(AppState app, ResourceType type, List<TableRowData> rows) {
-  if (app.readOnly || rows.isEmpty) return const [];
+  if (rows.isEmpty) return const [];
+  // Reading changes nothing, so two objects can be compared even read-only.
+  final out = <BulkAction>[
+    if (rows.length == 2)
+      const BulkAction(action: compareActionId, label: 'Compare', verb: 'Compare', icon: Icons.compare_arrows, doing: 'Comparing', done: 'Compared', confirm: false),
+  ];
+  if (app.readOnly) return out;
   final n = rows.length;
-  final out = <BulkAction>[];
   if (_restartable.contains(type.gk)) {
     out.add(BulkAction(
       action: 'restart',
@@ -195,6 +204,10 @@ Future<BulkResult?> runBulkAction(
   int concurrency = 4,
   void Function(BulkProgress?)? onProgress,
 }) async {
+  if (action.action == compareActionId) {
+    if (targets.length == 2) await openCompare(context, targets[0], targets[1]);
+    return null;
+  }
   if (targets.isEmpty || app.readOnly) return null;
   final n = targets.length;
   final kind = targets.first.type.kind;

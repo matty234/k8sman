@@ -34,7 +34,7 @@ class ShowInLink extends StatelessWidget {
 String? selectorFilter(dynamic selector) {
   final sel = asMap(selector);
   final labels = sel.containsKey('matchLabels') || sel.containsKey('matchExpressions') ? asMap(sel['matchLabels']) : sel;
-  final terms = [for (final e in labels.entries) _term('${e.key}', '${e.value}')];
+  final terms = [for (final e in labels.entries) _term(e.key, '${e.value}')];
   return terms.isEmpty ? null : terms.join(' ');
 }
 

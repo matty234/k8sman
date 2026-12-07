@@ -581,6 +581,17 @@ class AppState extends ChangeNotifier {
       if (stale()) return;
       // Open in the Default namespace setting, unless the user picked a
       // scope in this context already (a reconnect keeps it).
+      // A context switch keeps the kind and namespaces the cluster also has.
+      final carry = _carry;
+      _carry = null;
+      if (carry != null) {
+        selectedType ??= types.where((t) => t.gk == carry.gk).firstOrNull;
+        final s = carry.scope;
+        if (s != null && !_scopeChosen && (s.isAll || (namespacesListed && s.namespaces.every(namespaces.contains)))) {
+          _namespaceScope = s;
+          _scopeChosen = true;
+        }
+      }
       if (!_scopeChosen) _namespaceScope = defaultNamespaceScope;
       selectedType ??= typeFor('', 'Pod');
       _previous = null;
@@ -661,9 +672,25 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The kind and namespaces a context switch carries to the new cluster
+  /// (see [init]).
+  ({String? gk, NamespaceScope? scope})? _carry;
+
+  /// The context before the last switch: what "previous context" returns to.
+  String? lastContext;
+
+  /// Back to the context before the last switch (toggles between two).
+  Future<void> switchToLastContext() async {
+    final c = lastContext;
+    if (c != null && c != currentContext) await switchContext(c);
+  }
+
   Future<void> switchContext(String name) async {
     final gen = _supersede();
     _rememberPrevious();
+    if (currentContext.isNotEmpty && name != currentContext && types.isNotEmpty && error == null) lastContext = currentContext;
+    final keepType = selectedType;
+    _carry = (gk: keepType?.gk, scope: _scopeChosen ? _namespaceScope : null);
     // Show the connecting screen right away.
     final info = _info(name);
     loading = true;
