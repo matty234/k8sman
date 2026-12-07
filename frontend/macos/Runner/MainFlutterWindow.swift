@@ -222,11 +222,47 @@ class MainFlutterWindow: NSWindow {
       prefs.target = self
       prefs.action = #selector(showSettings(_:))
     }
+    installGoAndHelpItems()
     guard let view = NSApp.mainMenu?.items.first(where: { $0.title == "View" })?.submenu else { return }
     let item = NSMenuItem(title: "Command Palette…", action: #selector(showCommandPalette(_:)), keyEquivalent: "p")
     item.target = self
     view.insertItem(item, at: 0)
     view.insertItem(NSMenuItem.separator(), at: 1)
+  }
+
+  /// A Go menu after View (Back ⌘[, Forward ⌘], Overview), like Finder's,
+  /// and Help ▸ Keyboard Shortcuts. Each item calls `menu` on the window
+  /// channel with its name; Flutter binds ⌘[ / ⌘] itself too, and text
+  /// entry keeps them (the editors' outdent / indent).
+  private func installGoAndHelpItems() {
+    guard let main = NSApp.mainMenu else { return }
+    if main.items.first(where: { $0.title == "Go" }) == nil {
+      let go = NSMenu(title: "Go")
+      let back = NSMenuItem(title: "Back", action: #selector(menuAction(_:)), keyEquivalent: "[")
+      back.representedObject = "back"
+      let forward = NSMenuItem(title: "Forward", action: #selector(menuAction(_:)), keyEquivalent: "]")
+      forward.representedObject = "forward"
+      let overview = NSMenuItem(title: "Overview", action: #selector(menuAction(_:)), keyEquivalent: "")
+      overview.representedObject = "overview"
+      for item in [back, forward] { item.target = self; go.addItem(item) }
+      go.addItem(NSMenuItem.separator())
+      overview.target = self
+      go.addItem(overview)
+      let goItem = NSMenuItem(title: "Go", action: nil, keyEquivalent: "")
+      goItem.submenu = go
+      let at = main.items.firstIndex(where: { $0.title == "View" }).map { $0 + 1 } ?? main.items.count
+      main.insertItem(goItem, at: at)
+    }
+    if let help = main.items.first(where: { $0.title == "Help" })?.submenu {
+      let item = NSMenuItem(title: "Keyboard Shortcuts", action: #selector(menuAction(_:)), keyEquivalent: "")
+      item.representedObject = "keyboardShortcuts"
+      item.target = self
+      help.addItem(item)
+    }
+  }
+
+  @objc func menuAction(_ sender: NSMenuItem) {
+    windowChannel?.invokeMethod("menu", arguments: sender.representedObject as? String)
   }
 
   @objc func showCommandPalette(_ sender: Any?) {

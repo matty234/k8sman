@@ -37,6 +37,10 @@ class NavHistory {
   bool get canGoForward => _at >= 0 && _at < _entries.length - 1;
   NavLocation? get current => _at < 0 ? null : _entries[_at];
 
+  /// Every entry, oldest first, and the index of the current one.
+  List<NavLocation> get entries => List.unmodifiable(_entries);
+  int get index => _at;
+
   void clear() {
     _entries.clear();
     _at = -1;
@@ -46,16 +50,19 @@ class NavHistory {
   /// Records [l] after the current entry (dropping any forward entries).
   /// With [replace], or when only the inspector target changed within
   /// [quick] of the last push (arrow-key row moves), it replaces the current
-  /// entry instead.
+  /// entry instead. [coalesce] false always pushes such a change (following
+  /// a reference from one object to another).
   void record(
     NavLocation l,
     DateTime now, {
     bool replace = false,
+    bool coalesce = true,
     Duration quick = const Duration(milliseconds: 600),
   }) {
     final cur = current;
     if (cur == l) return;
     final rapid =
+        coalesce &&
         cur != null &&
         cur.sameBase(l) &&
         cur.detail != null &&
@@ -75,4 +82,11 @@ class NavHistory {
 
   NavLocation? back() => canGoBack ? _entries[--_at] : null;
   NavLocation? forward() => canGoForward ? _entries[++_at] : null;
+
+  /// Moves straight to entry [i] (a pick from the back / forward menu).
+  NavLocation? jump(int i) {
+    if (i < 0 || i >= _entries.length || i == _at) return null;
+    _at = i;
+    return _entries[i];
+  }
 }

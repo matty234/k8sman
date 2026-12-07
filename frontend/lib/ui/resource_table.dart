@@ -825,6 +825,7 @@ class _Toolbar extends StatelessWidget {
               final filterWidth = (box.maxWidth * 0.26).clamp(tight ? 76.0 : 104.0, 240.0);
               return Row(
                 children: [
+                  const NavButtons(), const SizedBox(width: 8),
                   Expanded(
                     // Right-click the title: pin this kind to the sidebar.
                     // Squeezed below its icon and a few letters (an inspector

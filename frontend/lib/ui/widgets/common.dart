@@ -13,6 +13,10 @@ import '../../app/window_chrome.dart';
 import '../../state/app_state.dart';
 import '../../util/k8s.dart';
 import '../theme.dart';
+import '../nav_buttons.dart';
+
+// The page / table toolbar's ‹ ›, for toolbars built outside PageHeader.
+export '../nav_buttons.dart' show NavButtons;
 import 'editorial.dart' show TitleRule, tabularFigures;
 import 'error_notice.dart';
 
@@ -308,7 +312,8 @@ class WindowDragArea extends StatelessWidget {
 /// The standard top bar for every main-area page (resource tables, Overview,
 /// Nodes, Port Forwards, …): exactly [titlebarHeight] tall so it lines up
 /// with the unified titlebar, draggable like the native toolbar, with a
-/// title, an optional muted single-line subtitle and trailing actions.
+/// back / forward buttons ([NavButtons]), a title, an optional muted
+/// single-line subtitle and trailing actions.
 /// Pages put a `Divider()` under it, like the resource table does.
 class PageHeader extends StatelessWidget {
   final String title;
@@ -331,8 +336,12 @@ class PageHeader extends StatelessWidget {
       child: SizedBox(
         height: toolbarRowHeight(context),
         child: Padding(
-          padding: EdgeInsets.fromLTRB(leading == null ? 16 : 8, 0, 10, 0),
-          child: Row(children: [
+          // Same inset as the table toolbar, whose ‹ › sit in the same place.
+          padding: const EdgeInsets.fromLTRB(16, 0, 10, 0),
+          // Very narrow (a page squeezed beside the inspector): the title
+          // and actions keep the room; ⌘[ / ⌘] still go back and forward.
+          child: LayoutBuilder(builder: (context, box) => Row(children: [
+            if (box.maxWidth >= 480) ...[const NavButtons(), const SizedBox(width: 8)],
             if (leading != null) ...[leading!, const SizedBox(width: 4)],
             Expanded(
               child: Row(children: [
@@ -352,7 +361,7 @@ class PageHeader extends StatelessWidget {
               ]),
             ),
             for (final a in actions) ...[const SizedBox(width: 6), a],
-          ]),
+          ])),
         ),
       ),
     );

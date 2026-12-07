@@ -464,7 +464,6 @@ class AppState extends ChangeNotifier {
 
   final List<DetailTarget> _detailStack = [];
   DetailTarget? get detail => _detailStack.isEmpty ? null : _detailStack.last;
-  bool get canGoBack => _detailStack.length > 1;
 
   /// Bumped when column config changes so tables re-subscribe.
   int columnsVersion = 0;
@@ -1060,8 +1059,9 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Follow a reference from inside the sidebar (pushes onto the stack so the
-  /// user can go back). Returns false if the kind isn't served by the cluster.
+  /// Follow a reference from inside the sidebar. Always a new history entry,
+  /// so Back ([navBack]) returns to the object it was followed from.
+  /// Returns false if the kind isn't served by the cluster.
   bool openRef(ObjectRef ref) {
     final t = typeFor(ref.group, ref.kind);
     if (t == null) return false;
@@ -1070,17 +1070,10 @@ class AppState extends ChangeNotifier {
     _seedHistory();
     _detailStack.add(target);
     _remember(target);
-    _recordNav();
+    inspectorCollapsed = false;
+    _recordNav(coalesce: false);
     notifyListeners();
     return true;
-  }
-
-  void back() {
-    if (_detailStack.length > 1) {
-      _detailStack.removeLast();
-      _recordNav(replace: true);
-      notifyListeners();
-    }
   }
 
   /// Bumped each time an open inspector is closed; the table watches it to
@@ -1112,8 +1105,8 @@ class AppState extends ChangeNotifier {
     if (!_navigating && history.current == null && _locatable) history.record(_location, clock.now());
   }
 
-  void _recordNav({bool replace = false}) {
-    if (!_navigating && _locatable) history.record(_location, clock.now(), replace: replace);
+  void _recordNav({bool replace = false, bool coalesce = true}) {
+    if (!_navigating && _locatable) history.record(_location, clock.now(), replace: replace, coalesce: coalesce);
   }
 
   bool get canNavBack => history.canGoBack;
@@ -1121,6 +1114,9 @@ class AppState extends ChangeNotifier {
 
   void navBack() => _go(history.back());
   void navForward() => _go(history.forward());
+
+  /// Jumps to history entry [i] (the back / forward buttons' menus).
+  void navTo(int i) => _go(history.jump(i));
 
   /// Shows [l] without recording it.
   void _go(NavLocation? l) {
