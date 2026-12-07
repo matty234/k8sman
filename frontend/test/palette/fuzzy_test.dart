@@ -48,7 +48,7 @@ void main() {
     // Groups follow their best match: an exact namespace beats a prefix kind.
     expect(rankPalette('default', items).first.group, PaletteGroup.namespaces);
 
-    // No query: browse groups in default order, no kinds or objects.
-    expect(rankPalette('', items).map((s) => s.group), [PaletteGroup.pages, PaletteGroup.namespaces]);
+    // No query: no kinds, objects or namespaces (Recent leads, then views, then pages).
+    expect(rankPalette('', items).map((s) => s.group), [PaletteGroup.pages]);
   });
 }

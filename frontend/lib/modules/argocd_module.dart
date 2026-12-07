@@ -28,7 +28,7 @@ class ArgoCdModule extends AppModule {
 
   @override
   List<NavGroup> get navGroups => const [
-        NavGroup('Argo CD', ['argoproj.io/Application', 'argoproj.io/ApplicationSet', 'argoproj.io/AppProject']),
+        NavGroup('Argo CD', ['argoproj.io/Application', 'argoproj.io/ApplicationSet', 'argoproj.io/AppProject'], logoGroup: 'argoproj.io'),
       ];
 
   /// The CRD is served; argocd-server is found and reachable, or the

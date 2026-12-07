@@ -98,6 +98,7 @@ func schemaField() map[string]map[string]any {
 			"description": "Kinds create actions may create (never Secrets, ServiceAccounts, RBAC or admission kinds). Since 0.2.20 (set minAppVersion)."},
 		"Nav.kinds":            {"items": map[string]any{"type": "string", "pattern": kindKeyRe.String()}},
 		"Nav.after":            {"deprecated": true, "description": "Deprecated and ignored: plugin sections follow the core ones, and users reorder them in Settings."},
+		"Nav.icon":             {"enum": Icons, "description": "The section's sidebar glyph (default: the plugin's icon.png, else its first kind's API group logo). Since 0.2.27."},
 		"Kind.version":         {"description": "Pin the API version the entry applies to (default: any)."},
 		"Kind.icon":            {"enum": append(slices.Clone(Icons), "icon.png")},
 		"Kind.variables":       {"propertyNames": map[string]any{"pattern": identRe.String()}, "description": "Named CEL values, read as variables.<name>."},

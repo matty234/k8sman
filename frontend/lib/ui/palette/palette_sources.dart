@@ -1,3 +1,4 @@
+import '../compare/compare_screen.dart' show comparePaletteItem;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import '../../plugins/plugin_host.dart' show pluginHost, pluginTargetKey;
 import '../../state/app_state.dart';
 import '../../state/log_dock.dart';
 import '../../state/table_controller.dart';
+import '../keyboard_help.dart' show showKeyboardHelp;
 import '../keys.dart';
 import '../portforward/portforward_view.dart' show stopAllForwards;
 import '../editor/resource_editor_screen.dart';
@@ -36,6 +38,8 @@ List<PaletteItem> paletteItems(BuildContext context) {
   final updates = context.read<UpdateController?>();
   final homes = kindHomes(app);
   return [
+    // Before you type: the objects and kinds you visited last.
+    ...recentPaletteItems(app),
     // Every saved view; one bound to another context names it (⇄: opening
     // it switches cluster).
     for (final v in app.savedViews) viewPaletteItem(context, app, v),
@@ -156,6 +160,8 @@ List<PaletteItem> paletteItems(BuildContext context) {
         shortcut: shortcutLabel('S'),
         run: () => _saveTableAsView(context),
       ),
+    if (app.view == MainView.resources)
+      if (visibleTable(context) case final tc?) ?comparePaletteItem(context, tc),
     PaletteItem(
       group: PaletteGroup.actions,
       title: 'Import Views…',
@@ -247,6 +253,15 @@ List<PaletteItem> paletteItems(BuildContext context) {
       ),
     PaletteItem(
       group: PaletteGroup.actions,
+      title: 'Keyboard Shortcuts',
+      typeLabel: 'Action',
+      icon: _icon(Icons.keyboard_outlined),
+      aliases: const ['keys', 'help', 'hotkeys'],
+      shortcut: '?',
+      run: () => showKeyboardHelp(context),
+    ),
+    PaletteItem(
+      group: PaletteGroup.actions,
       title: 'Stop All Port Forwards',
       typeLabel: 'Action',
       icon: _icon(Icons.stop_circle_outlined),
@@ -323,6 +338,47 @@ List<PaletteItem> paletteItems(BuildContext context) {
       run: () => openSettings(context, section: SettingsSection.about),
     ),
   ];
+}
+
+/// The palette's Recent group: up to [max] objects and kinds visited, newest
+/// first, from the back / forward history and then the inspector's recent
+/// objects; never where you are now.
+List<PaletteItem> recentPaletteItems(AppState app, {int max = 5}) {
+  final seen = <Object>{?app.detail, if (app.view == MainView.resources) ?app.selectedType};
+  final out = <PaletteItem>[];
+  void add(Object place) {
+    if (out.length >= max || !seen.add(place)) return;
+    out.add(switch (place) {
+      final DetailTarget d => PaletteItem(
+          group: PaletteGroup.recent,
+          title: d.name,
+          detail: d.namespace,
+          typeLabel: d.type.kind,
+          icon: (c) => kindIconWidget(d.type, size: 15, color: c),
+          run: () => app.openDetail(d),
+        ),
+      final ResourceType t => PaletteItem(
+          group: PaletteGroup.recent,
+          title: t.kind,
+          typeLabel: 'Kind',
+          icon: (c) => kindIconWidget(t, size: 15, color: c),
+          run: () => app.selectType(t),
+        ),
+      _ => throw ArgumentError(place),
+    });
+  }
+
+  final h = app.history;
+  for (var i = h.index; i >= 0; i--) {
+    final l = h.entries[i];
+    if (l.detail != null) {
+      add(l.detail!);
+    } else if (l.view == MainView.resources && l.viewId == null && l.type != null) {
+      add(l.type!);
+    }
+  }
+  app.recentDetails.forEach(add);
+  return out;
 }
 
 PaletteItem objectItem(AppState app, ResourceType type, TableRowData row) => PaletteItem(

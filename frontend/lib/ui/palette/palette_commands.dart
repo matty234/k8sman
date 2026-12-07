@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../modules/modules.dart';
 import '../../state/app_state.dart';
+import '../../state/context_appearance.dart';
 import '../../util/context_display.dart';
+import '../context_badge.dart';
 import '../resource_nav.dart';
 import '../settings/settings_page.dart';
 import 'palette_items.dart';
@@ -14,6 +16,7 @@ Widget Function(Color) _icon(IconData i) => (c) => Icon(i, size: 15, color: c);
 List<PaletteItem> contextPaletteItems(AppState app) {
   final shown = contextDisplaysFor(app.contexts, app.contextAppearance);
   return [
+    ?previousContextItem(app),
     for (final c in app.contexts)
       PaletteItem(
         group: PaletteGroup.contexts,
@@ -22,11 +25,28 @@ List<PaletteItem> contextPaletteItems(AppState app) {
         aliases: [if (shown[c.name]!.primary != c.name) c.name, ...?shown[c.name]!.secondary?.split(' · ')],
         tooltip: shown[c.name]!.primary == c.name ? null : c.name,
         typeLabel: 'Context',
-        icon: _icon(Icons.cloud_outlined),
+        icon: (_) => ContextBadge(appearance: app.contextAppearance[c.name] ?? const ContextAppearance(), size: 16),
         current: c.name == app.currentContext,
         run: () => c.name == app.currentContext ? null : app.switchContext(c.name),
       ),
   ];
+}
+
+/// "Switch to previous context" (also `:ctx -`): back to the context before
+/// the last switch. Null until there was a switch.
+PaletteItem? previousContextItem(AppState app) {
+  final c = app.lastContext;
+  if (c == null || c == app.currentContext || !app.contexts.any((x) => x.name == c)) return null;
+  final shown = contextDisplaysFor(app.contexts, app.contextAppearance)[c];
+  return PaletteItem(
+    group: PaletteGroup.contexts,
+    title: 'Switch to previous context',
+    detail: shown?.primary ?? c,
+    typeLabel: 'Context',
+    icon: (col) => Icon(Icons.history, size: 15, color: col),
+    aliases: const ['previous context', 'last context', 'prev'],
+    run: app.switchToLastContext,
+  );
 }
 
 /// What `:` command mode shows for the text after the colon.
@@ -145,6 +165,7 @@ CommandResults rankCommand(
     ], cmd);
   }
   if (cmd == 'ctx' || cmd == 'context' || cmd == 'contexts') {
+    if (arg == '-') return CommandResults([PaletteSection(PaletteGroup.contexts, [?previousContextItem(app)])], '');
     final items = contextPaletteItems(app);
     return CommandResults([PaletteSection(PaletteGroup.contexts, _filter(arg, items))], arg);
   }

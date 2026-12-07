@@ -174,11 +174,14 @@ class PluginHost extends ChangeNotifier {
     return _status[id];
   }
 
-  /// The plugins' sidebar sections.
+  /// The plugins' sidebar sections (the glyph from `nav.icon`, if any).
   List<NavGroup> get navGroups => [
         for (final p in active)
-          if (p.nav case final nav? when nav.title.isNotEmpty) NavGroup(nav.title, nav.kinds),
+          if (p.nav case final nav? when nav.title.isNotEmpty) NavGroup(nav.title, nav.kinds, icon: pluginIcons[nav.icon], pluginId: p.id),
       ];
+
+  /// The plugin with id [id], if active.
+  PluginInfo? activePlugin(String id) => active.where((p) => p.id == id).firstOrNull;
 
   /// Sidebar glyphs the plugins give their kinds (by icon name).
   Map<String, IconData> get kindIcons => {

@@ -101,7 +101,12 @@ class GroupIconCache {
 class GroupIcon extends StatefulWidget {
   final String group;
   final double size;
-  const GroupIcon({super.key, required this.group, this.size = 16});
+
+  /// No light tile in the dark theme for the bundled logos (picked to read
+  /// on dark), e.g. down a column of sidebar sections where tiles are loud.
+  /// Logos found by the backend keep the tile.
+  final bool plain;
+  const GroupIcon({super.key, required this.group, this.size = 16, this.plain = false});
 
   @override
   State<GroupIcon> createState() => _GroupIconState();
@@ -167,7 +172,7 @@ class _GroupIconState extends State<GroupIcon> {
     final key = ValueKey('group-icon-image/${widget.group}');
     // Light theme: the logo as is, softly rounded. Dark theme: on a light
     // tile, since many logos are dark or have dark wordmarks.
-    if (Theme.of(context).brightness == Brightness.light) {
+    if (Theme.of(context).brightness == Brightness.light || (widget.plain && asset != null)) {
       return SizedBox(key: key, width: s, height: s, child: ClipRRect(borderRadius: radius, child: image));
     }
     return Container(

@@ -15,11 +15,14 @@ without the Gateway API look exactly as they did before.
 | HTTPRoute, GRPCRoute, TLSRoute, TCPRoute, UDPRoute | one shared panel: hostnames, per-parent Accepted/ResolvedRefs with the controller and explanations (e.g. "Listener 'admin-api' not found on Gateway gateway-demo/demo-gw", "backendRef to Service demo/redis requires a ReferenceGrant in demo", "Listener 'admin' only accepts routes from its own namespace"), rules (matches, readable filters, backends with weight %, missing-Service and needs-ReferenceGrant flags, mirrors, timeouts) and a copyable `curl`/`grpcurl` per rule |
 | ReferenceGrant | a one-sentence summary per `from`, the from/to tables, routes and Gateways that rely on it, and references from the same namespaces that it does *not* cover |
 | Service (existing panel) | "Routed by": routes whose backendRefs or mirrors target the Service, with weight share and acceptance |
+| InferencePool (Inference Extension, `inference.networking.k8s.io/v1`; the older `inference.networking.x-k8s.io/v1alpha2` is read with field fallbacks) | `inference_pool_panel.dart`: a "Serving · 3/4 endpoints ready" / "No ready endpoints" / "Endpoint picker unavailable" headline, insights for a selector that matches nothing, unready model servers, a missing or down endpoint picker (with what its failureMode means), parents that don't accept the pool or can't resolve the picker; Endpoints (selected Pods with readiness and logs), Endpoint picker (the Service, the Deployment behind it, readiness, merged logs), Routed by, per-parent Conditions; a Logs header action merging the model servers' logs. With Prometheus scraping vLLM, queue depth, KV-cache use and TTFT p90 in the header and per endpoint (hidden otherwise) |
+| InferenceObjective, InferenceModel (alpha) | a small panel: priority (or model name and criticality), the pool it names and that pool's ready endpoints |
+| HTTPRoute backends of kind InferencePool | linked with the pool's ready endpoints; a pool that doesn't exist (or exists only in another namespace), isn't served in that group, or has no ready endpoints is an error |
 
 Other integration:
 
 - **Columns** (`backend/internal/columns/builtin.go`): GatewayClass (Controller, Accepted), Gateway (Class, Addresses, Listeners, Programmed), every route kind (Hostnames, Parents, Accepted aggregated over parents, Backends), ReferenceGrant (From, To). Status cells read `True`, `False: <reason>`, `Unknown: <reason>` or `Warning: …` (for example a route that is accepted but has unresolved refs), so they colour correctly.
-- **Nav**: a "Gateway API" group (`frontend/lib/ui/resource_nav.dart`).
+- **Nav**: a "Gateway API" group (`frontend/lib/modules/gateway_module.dart`), including the inference kinds when the cluster serves them.
 - **Overview** (`backend/internal/overview/gateway.go`), in a new `network` section, only when the CRDs are served:
   - `gatewayNotReady` (critical): a Gateway that isn't Accepted or Programmed, including "no controller has reconciled it"
   - `gatewayListener` (warning): a listener that is Conflicted, or has ResolvedRefs, Accepted or Programmed set to False

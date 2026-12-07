@@ -17,14 +17,15 @@ import '../../state/reconnecting_watch.dart';
 import '../../util/k8s.dart';
 import '../kubectl_menu.dart';
 import '../links_ui.dart';
+import '../open_in_context.dart';
 import '../logs/open_logs.dart';
 import '../terminal/open_terminal.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/context_menu.dart';
 import '../widgets/editorial.dart';
 import '../widgets/group_icon.dart';
 import '../portforward/portforward_dialog.dart';
-import '../resource_nav.dart' show kindIconWidget;
 import 'metadata_section.dart';
 import '../inspector/identity_strip.dart';
 import '../inspector/inspector.dart';
@@ -206,6 +207,8 @@ class _LiveObjectState extends State<_LiveObject> {
         : [
             ...others.where((a) => !a.destructive),
             link,
+            ResourceAction(id: 'copy-name', label: 'Copy name', icon: Icons.copy_rounded, run: (context) async => copyToClipboard(context, t.name)),
+            ...openInContextActions(app, t),
             ResourceAction(
               id: 'kubectl',
               label: 'Copy kubectl…',
@@ -245,7 +248,8 @@ class _LiveObjectState extends State<_LiveObject> {
                     tabAlignment: TabAlignment.start,
                     tabs: [
                       const Tab(text: 'Overview', height: 34),
-                      for (final x in extraTabs) Tab(height: 34, child: Row(children: [if (x.icon != null) ...[Icon(x.icon, size: 14), const SizedBox(width: 4)], Text(x.label), ?x.badge?.call(context, ctx!)])),
+                      // Text only, like the built-in tabs (a module's icon is not shown).
+                      for (final x in extraTabs) Tab(height: 34, child: Row(children: [Text(x.label), ?x.badge?.call(context, ctx!)])),
                       const Tab(text: 'YAML', height: 34),
                       const Tab(text: 'Events', height: 34),
                       const Tab(text: 'History', height: 34),
@@ -357,7 +361,8 @@ class _ActionBar extends StatelessWidget {
           child: Wrap(spacing: 6, runSpacing: 6, children: [
             for (final a in primary)
               Tooltip(
-                message: a.tooltip ?? '',
+                // With the table's key for it, e.g. "(l)" for Logs.
+                message: [?a.tooltip, if (tableKeyFor(a.id) case final k?) '($k)'].join(' '),
                 child: OutlinedButton.icon(
                   key: ValueKey('action-${a.id}'),
                   style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 10)),
@@ -431,11 +436,11 @@ class _Header extends StatelessWidget {
     // end (away from the traffic lights) and never depend on the drag area.
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 10, 8, 8),
-      // Narrow: the object's actions fold into a ⋯ menu so the name keeps room.
-      child: LayoutBuilder(builder: (context, box) {
-        final fold = actions.length > 1 && box.maxWidth < 440;
+      // Two or more actions fold into a ⋯ menu: the header keeps to the
+      // name, ⋯, collapse and close. (Back / forward live in the toolbar.)
+      child: Builder(builder: (context) {
+        final fold = actions.length > 1;
         return Row(children: [
-        if (app.canGoBack) IconButton(tooltip: 'Back', icon: const Icon(Icons.chevron_left, size: 20), onPressed: app.back),
         const SizedBox(width: 6),
         Expanded(
           child: WindowDragArea(
@@ -456,7 +461,12 @@ class _Header extends StatelessWidget {
                 if (deleted) ...[const SizedBox(width: 8), const StatusBadge('Deleted', severity: Severity.error, dense: true)],
               ]),
               const SizedBox(height: 2),
-              SelectionArea(child: Text(target.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium?.copyWith(fontSize: 15))),
+              // Right-click: copy the name (also in the ⋯ menu).
+              GestureDetector(
+                key: const ValueKey('inspector-name'),
+                onSecondaryTapUp: (d) => _nameMenu(context, d.globalPosition),
+                child: Text(target.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium?.copyWith(fontSize: 15)),
+              ),
             ]),
           ),
         ),
@@ -483,8 +493,6 @@ class _Header extends StatelessWidget {
         else
           for (final a in actions) ActionIconButton(a),
         if (actions.isNotEmpty) Container(width: 1, height: 16, margin: const EdgeInsets.symmetric(horizontal: 6), color: colors.separator),
-        _HistoryButton(current: target),
-        IconButton(tooltip: 'Copy name', icon: const Icon(Icons.copy_rounded, size: 14), onPressed: () => copyToClipboard(context, target.name)),
         IconButton(
           key: const ValueKey('inspector-collapse'),
           tooltip: 'Collapse inspector (${shortcutLabel('I')})',
@@ -496,6 +504,18 @@ class _Header extends StatelessWidget {
       }),
     );
   }
+}
+
+/// The name's right-click menu.
+Future<void> _nameMenu(BuildContext context, Offset at) async {
+  final header = context.findAncestorWidgetOfExactType<_Header>()!;
+  final t = header.target;
+  final qualified = t.namespace == null ? null : '${t.namespace}/${t.name}';
+  final chosen = await showContextMenuAt<String>(context, at, [
+    menuItem(t.name, Icons.copy_rounded, 'Copy name'),
+    if (qualified != null) menuItem(qualified, Icons.copy_rounded, 'Copy namespace/name'),
+  ]);
+  if (chosen != null && context.mounted) copyToClipboard(context, chosen);
 }
 
 /// A breadcrumb in the inspector header: plain text that underlines on hover.
@@ -520,48 +540,6 @@ class _Crumb extends StatelessWidget {
           ),
         ),
       );
-}
-
-/// Recently inspected objects on this context, newest first.
-class _HistoryButton extends StatelessWidget {
-  final DetailTarget current;
-  const _HistoryButton({required this.current});
-
-  @override
-  Widget build(BuildContext context) {
-    final app = context.read<AppState>();
-    final theme = Theme.of(context);
-    final recent = [for (final t in app.recentDetails) if (t != current) t];
-    return PopupMenuButton<DetailTarget>(
-      key: const ValueKey('inspector-history'),
-      popUpAnimationStyle: AnimationStyle.noAnimation,
-      tooltip: 'Recently inspected',
-      enabled: recent.isNotEmpty,
-      // No padding of its own: the icon button theme's 26px square centres it.
-      padding: EdgeInsets.zero,
-      iconSize: 16,
-      icon: const Icon(Icons.history, size: 16),
-      onSelected: app.openDetail,
-      itemBuilder: (_) => [
-        for (final t in recent)
-          PopupMenuItem(
-            value: t,
-            height: 30,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 360),
-              child: Row(children: [
-                kindIconWidget(t.type, size: 14, color: theme.hintColor),
-                const SizedBox(width: 8),
-                Flexible(child: Text(t.name, overflow: TextOverflow.ellipsis)),
-                const SizedBox(width: 8),
-                Text(t.namespace == null ? t.type.kind : '${t.type.kind} · ${t.namespace}',
-                    style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor)),
-              ]),
-            ),
-          ),
-      ],
-    );
-  }
 }
 
 class _EventsTab extends StatefulWidget {

@@ -14,11 +14,16 @@
 ///                      negates a column term (same as `status!=x`)
 ///   `/ngi+x$/`         any cell matches the regex (case-insensitive)
 ///   `name=/^web-\d+/`  the Name column matches the regex (`!=` negates)
+///   `is:problem`       objects the overview flags (critical or warning),
+///                      and for Pods the rows the table shows as unhealthy;
+///                      `!is:problem` the rest
 /// A regex that doesn't compile matches nothing, and [TableQuery.error] says why.
 /// A `key=value` term whose key isn't a column is plain text, so `app=web`
 /// still finds that label in a Labels column (or, exactly, in the row's
 /// object's labels).
 library;
+
+import 'package:flutter/foundation.dart' show Listenable;
 
 import '../api/models.dart';
 import '../metrics/quantity.dart';
@@ -133,6 +138,51 @@ String cellText(dynamic v) {
 
 typedef _Pred = bool Function(TableRowData row, DateTime now);
 
+/// Objects known to have problems, for `is:problem`: the sidebar's
+/// all-namespaces overview summary, in the app.
+abstract interface class ProblemSource implements Listenable {
+  /// `namespace/name` (namespace empty when cluster-scoped) of the objects
+  /// of kind [gk] (`group/Kind`) with problems.
+  Set<String> problemKeys(String gk);
+}
+
+/// The key [ProblemSource.problemKeys] uses for [row].
+String problemKey(TableRowData row) => '${row.namespace ?? ''}/${row.name}';
+
+/// (ready, total) when the row's Ready column (`x/y`) says not everything
+/// is ready.
+(int, int)? notReadyOf(List<ColumnDef> columns, TableRowData row) {
+  final i = columns.indexWhere((c) => c.name == 'Ready');
+  if (i < 0 || i >= row.cells.length) return null;
+  final m = RegExp(r'^(\d+)/(\d+)$').firstMatch('${row.cells[i]}');
+  if (m == null) return null;
+  final ready = int.parse(m[1]!), total = int.parse(m[2]!);
+  return ready < total ? (ready, total) : null;
+}
+
+/// Whether the table colours [row] as unhealthy: a status cell in warning
+/// or error colours, or Running with containers not ready.
+bool rowLooksUnhealthy(List<ColumnDef> columns, TableRowData row) {
+  for (final (i, c) in columns.indexed) {
+    if (c.type != 'status') continue;
+    final s = cellText(row.cells.elementAtOrNull(i));
+    if (s.isEmpty) continue;
+    final sev = severityOf(s);
+    if (sev == Severity.error || sev == Severity.warn) return true;
+    if (s == 'Running' && notReadyOf(columns, row) != null) return true;
+  }
+  return false;
+}
+
+/// The filter that shows a kind's problems.
+const problemFilter = 'is:problem';
+
+/// `is:problem` (or `is=problem`), case-insensitive.
+bool _isProblemTerm(String t) {
+  final l = t.toLowerCase();
+  return l == 'is:problem' || l == 'is=problem';
+}
+
 /// A parsed query. Empty queries match everything.
 class TableQuery {
   final List<_Pred> _preds;
@@ -147,7 +197,8 @@ class TableQuery {
     return _preds.every((p) => p(row, n));
   }
 
-  factory TableQuery.parse(String text, List<ColumnDef> columns) {
+  /// [isProblem] decides `is:problem`; without it the term matches nothing.
+  factory TableQuery.parse(String text, List<ColumnDef> columns, {bool Function(TableRowData row)? isProblem}) {
     final fields = filterFields(columns);
     final preds = <_Pred>[];
     String? error;
@@ -172,7 +223,11 @@ class TableQuery {
         t = t.substring(1);
       }
       final before = preds.length, bads = badCount;
-      _term(t, fields, preds, regex);
+      if (_isProblemTerm(t) && _field(fields, 'is') == null) {
+        preds.add(isProblem == null ? (_, _) => false : (row, _) => isProblem(row));
+      } else {
+        _term(t, fields, preds, regex);
+      }
       // Negate the term just added, unless it can never match (bad regex).
       if (negate && preds.length > before) {
         final p = preds.removeLast();
@@ -304,7 +359,10 @@ List<FilterSuggestion> filterSuggestions(
     if (split != null) return const []; // `app=web`: plain text, nothing to add
     final t = _loose(term.toLowerCase());
     final used = {for (final u in tokenizeQuery(before)) _loose(fieldKey(splitTerm(u)?.$1 ?? ''))};
+    final problemUsed = tokenizeQuery(before).any((u) => _isProblemTerm(u.replaceFirst(RegExp(r'^[!-]'), '')));
     return [
+      if (t.isNotEmpty && 'is:problem'.startsWith(term.toLowerCase()) && !problemUsed)
+        FilterSuggestion(label: 'is:problem', detail: 'flagged as a problem', result: '${before}is:problem '),
       for (final fl in fields)
         if (_loose(fl.key).startsWith(t) && !used.contains(_loose(fl.key)))
           FilterSuggestion(

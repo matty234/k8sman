@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../api/backend_http.dart';
 import '../../api/client.dart';
+import '../../state/table_query.dart' show ProblemSource;
 import 'overview_api.dart';
 
 /// Objects of one kind with problems: how many and the worst severity
@@ -17,7 +18,10 @@ class KindProblems {
 
   /// Category labels, in the overview's order.
   final List<String> labels;
-  const KindProblems({required this.count, required this.severity, this.labels = const []});
+
+  /// The objects, as `namespace/name` (namespace empty when cluster-scoped).
+  final Set<String> keys;
+  const KindProblems({required this.count, required this.severity, this.labels = const [], this.keys = const {}});
 }
 
 /// The latest all-namespaces overview of the current context, reduced to
@@ -28,7 +32,7 @@ class KindProblems {
 /// only fetches when nothing fed it in the last [freshFor]. So the sidebar
 /// costs at most one request per [interval], and none while the Overview
 /// page is polling.
-class OverviewSummary extends ChangeNotifier {
+class OverviewSummary extends ChangeNotifier implements ProblemSource {
   static const interval = Duration(seconds: 30);
   static const freshFor = Duration(seconds: 25);
 
@@ -100,6 +104,10 @@ class OverviewSummary extends ChangeNotifier {
   /// the first fetch).
   Map<String, KindProblems> forContext(String? context) => context == _context ? _byKind : const {};
 
+  /// For the table's `is:problem`: the current context's objects of [gk].
+  @override
+  Set<String> problemKeys(String gk) => forContext(source.api.context)[gk]?.keys ?? const {};
+
   /// Takes an all-namespaces overview of [context] (fetched by anyone).
   void feed(OverviewData data, String? context) {
     _at = DateTime.now();
@@ -116,7 +124,7 @@ class OverviewSummary extends ChangeNotifier {
       next.length == _byKind.length &&
       next.entries.every((e) {
         final o = _byKind[e.key];
-        return o != null && o.count == e.value.count && o.severity == e.value.severity && listEquals(o.labels, e.value.labels);
+        return o != null && o.severity == e.value.severity && listEquals(o.labels, e.value.labels) && setEquals(o.keys, e.value.keys);
       });
 
   /// Fetches unless something fed this context in the last [freshFor] (or a
@@ -166,7 +174,7 @@ class OverviewSummary extends ChangeNotifier {
       var gk = _kindOf[i.category];
       if (gk == '') gk = '${i.group}/${i.kind}'; // a route of any kind
       if (gk == null || i.severity == IssueSeverity.info || data.isPending(_sourceOf[gk] ?? 'gateway')) continue;
-      objects.putIfAbsent(gk, () => {}).add('${i.namespace}/${i.name}');
+      objects.putIfAbsent(gk, () => {}).add('${i.namespace ?? ''}/${i.name}');
       cats.putIfAbsent(gk, () => {}).add(i.category);
       if (worst[gk] == null || i.severity.index < worst[gk]!.index) worst[gk] = i.severity;
     }
@@ -176,6 +184,7 @@ class OverviewSummary extends ChangeNotifier {
           count: e.value.length,
           severity: worst[e.key]!,
           labels: [for (final c in data.categories) if (cats[e.key]!.contains(c.id)) c.label],
+          keys: e.value,
         ),
     };
   }

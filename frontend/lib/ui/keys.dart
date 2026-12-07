@@ -22,6 +22,17 @@ String shortcutLabel(String key) => useCtrlShortcuts ? 'Ctrl+$key' : '⌘$key';
 bool get primaryModifierPressed =>
     useCtrlShortcuts ? HardwareKeyboard.instance.isControlPressed : HardwareKeyboard.instance.isMetaPressed;
 
+/// The table's key for a row action (its letter keys, see the `?` help),
+/// for menus and tooltips; null when the action has none.
+String? tableKeyFor(String actionId) => switch (actionId) {
+      'logs' => 'l',
+      'terminal' => 's',
+      'port-forward' => '⇧F',
+      // k9s' ⌃D: literal Control on every platform.
+      'delete' => useCtrlShortcuts ? 'Ctrl+D' : '⌃D',
+      _ => null,
+    };
+
 /// Whether keyboard focus is in something that wants plain characters: a text
 /// field (a focused field is an [EditableText]; Flutter delivers the key event
 /// to it as well as to ancestor shortcuts, so unmodified-key shortcuts such

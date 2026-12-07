@@ -9,6 +9,8 @@ import '../../ui/inspector/inspector.dart';
 import '../panel.dart';
 import 'gw_model.dart';
 import 'gw_widgets.dart';
+import 'inference_model.dart';
+import 'inference_pool_panel.dart' show loadPoolBackend;
 import '../../ui/widgets/atoms.dart';
 
 /// Everything a route view looks up besides the route itself.
@@ -24,7 +26,10 @@ class RouteLookups {
 
   /// Namespace labels, fetched only when a listener uses a namespace selector.
   final Map<String, Json>? nsLabels;
-  const RouteLookups({this.gateways = const {}, this.backends = const {}, this.grants = const [], this.nsLabels});
+
+  /// BackendRef.key → the InferencePool it names, with its ready endpoints.
+  final Map<String, PoolBackend> pools;
+  const RouteLookups({this.gateways = const {}, this.backends = const {}, this.grants = const [], this.nsLabels, this.pools = const {}});
 
   Set<String> get missingBackends => {for (final e in backends.entries) if (e.value == false) e.key};
 }
@@ -38,7 +43,10 @@ Future<RouteLookups> loadRouteLookups(PanelContext ctx, RouteObj route) async {
   final grantsFuture = ctx.app.typeForResource(gwGroup, 'referencegrants') == null
       ? Future.value(<List<Json>>[])
       : Future.wait(crossNs.map((ns) => api.items(const ResourceRef(group: gwGroup, resource: 'referencegrants'), namespace: ns)));
-  final results = await Future.wait<Object>([gwFuture, existence(api, allRefs), grantsFuture]);
+  final poolRefs = {for (final b in allRefs) if (isPoolRef(b)) b.key: b}.values.toList();
+  final poolsFuture = Future.wait(poolRefs.map((b) => loadPoolBackend(ctx, b)));
+  final results = await Future.wait<Object>([gwFuture, existence(api, allRefs), grantsFuture, poolsFuture]);
+  final pools = {for (final (i, p) in (results[3] as List<PoolBackend>).indexed) poolRefs[i].key: p};
   final gws = results[0] as List<Json?>;
   final gateways = {for (var i = 0; i < gwRefs.length; i++) gwRefs.keys.elementAt(i): gws[i]};
   Map<String, Json>? nsLabels;
@@ -53,7 +61,8 @@ Future<RouteLookups> loadRouteLookups(PanelContext ctx, RouteObj route) async {
   }
   return RouteLookups(
     gateways: gateways,
-    backends: results[1] as Map<String, bool?>,
+    backends: {...results[1] as Map<String, bool?>, for (final e in pools.entries) e.key: !e.value.missing},
+    pools: pools,
     grants: [for (final l in results[2] as List<List<Json>>) ...l],
     nsLabels: nsLabels,
   );
@@ -146,6 +155,14 @@ class _RouteView extends StatelessWidget {
         for (final d in e.value) Insight(diagSeverity(d.level), many ? '${e.key.qualified}: ${d.title}' : d.title, d.detail),
       if (error != null) Insight(Severity.warn, 'Lookup failed', '$error'),
     ];
+    // InferencePool backends: missing, wrong namespace or no ready endpoints
+    // (a BackendNotFound diagnosis above may already name the same pool).
+    for (final b in backends.where(isPoolRef)) {
+      final d = explainPoolBackend(b, data?.pools[b.key]);
+      if (d == null) continue;
+      insights.removeWhere((i) => i.text == d.title || i.text.endsWith(': ${d.title}'));
+      insights.add(Insight(diagSeverity(d.level), d.title, d.detail));
+    }
     final sev = health.healthy ? Severity.ok : diagSeverity(health.level);
     return InspectorHeader(
       mark: worstOf(insights) ?? (sev == Severity.info ? Severity.neutral : sev),
@@ -168,7 +185,7 @@ class _RouteView extends StatelessWidget {
           ),
         (
           'Backends',
-          backends.isEmpty ? null : Wrap(spacing: 10, runSpacing: 2, children: [for (final b in backends.take(8)) BackendLine(b, fromNamespace: r.namespace)]),
+          backends.isEmpty ? null : Wrap(spacing: 10, runSpacing: 2, children: [for (final b in backends.take(8)) BackendLine(b, fromNamespace: r.namespace, exists: isPoolRef(b) ? data?.backends[b.key] : null, pool: data?.pools[b.key])]),
         ),
       ],
     );
@@ -257,7 +274,7 @@ class _RouteView extends StatelessWidget {
     final isHttpish = r.kind.kind == 'HTTPRoute' || grpc;
     bool notPermitted(BackendRef b) =>
         data != null && b.namespace != r.namespace && !anyGrantPermits(data.grants, fromKind: r.kind.kind, fromNamespace: r.namespace, to: b);
-    final broken = [...backends, ...mirrors].where((b) => data?.backends[b.key] == false || notPermitted(b)).toList();
+    final broken = [...backends, ...mirrors].where((b) => data?.backends[b.key] == false || notPermitted(b) || explainPoolBackend(b, data?.pools[b.key]) != null).toList();
     final redirect = filters.any((f) => f['type'] == 'RequestRedirect');
     final noBackends = backends.isEmpty && !redirect;
     final sev = broken.isNotEmpty || noBackends ? Severity.error : Severity.ok;
@@ -301,7 +318,7 @@ class _RouteView extends StatelessWidget {
           QuietGroup('Backends', [
             if (backends.isEmpty) redirect ? const HintText('none (redirect)') : const HintText('none: requests get a 500'),
             for (final b in backends)
-              BackendLine(b, fromNamespace: r.namespace, percent: weightPercent(backends, b), exists: data?.backends[b.key], notPermitted: notPermitted(b)),
+              BackendLine(b, fromNamespace: r.namespace, percent: weightPercent(backends, b), exists: data?.backends[b.key], notPermitted: notPermitted(b), pool: data?.pools[b.key]),
           ]),
           if (mirrors.isNotEmpty)
             QuietGroup('Mirror', [

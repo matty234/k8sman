@@ -48,7 +48,8 @@ void main() {
             WatchMessage(type: 'SNAPSHOT', table: fakeTable(deployType, [
               for (final n in ['api', 'cache', 'db']) fakeRow(n),
               // A metadata-first row whose Namespace cell is still loading.
-              const TableRowData(uid: 'uid-web', name: 'web', namespace: 'demo', resourceVersion: '1', cells: ['web', null], pending: {1}),
+              // (In another namespace, so the Namespace column shows.)
+              const TableRowData(uid: 'uid-web', name: 'web', namespace: 'other', resourceVersion: '1', cells: ['web', null], pending: {1}),
             ]))
           ];
     await pumpTable(tester, api, deployType, size: const Size(1200, 600));

@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:k8sman/api/kubeconfig.dart';
@@ -40,8 +41,10 @@ void main() {
       ..sortBy(1); // Namespace, descending
     await tester.pump();
 
-    // Save from the toolbar: "any context" is the default.
-    await tester.tap(find.byKey(const ValueKey('table-save-view')));
+    // Save from the title's menu: "any context" is the default.
+    await tester.tap(find.byKey(const ValueKey('table-title')), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save View…'));
     await tester.pump();
     await tester.enterText(find.byKey(const ValueKey('save-view-name')), 'My pods');
     await tester.tap(find.byKey(const ValueKey('save-view-save')));

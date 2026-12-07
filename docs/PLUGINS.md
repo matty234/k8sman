@@ -937,7 +937,7 @@ literals. A field is never both. Plain text never contains expressions.
 | `homepage` | URL | optional |
 | `minAppVersion` | semver | optional; older apps say "needs k8sman ≥ x" instead of failing to parse |
 | `permissions` | Permissions | see §6 |
-| `nav` | `{title, kinds}` | optional: a sidebar section for the plugin's kinds; `kinds` in display order (default: the plugin's kinds in file order). `after` is deprecated and ignored |
+| `nav` | `{title, kinds, icon}` | optional: a sidebar section for the plugin's kinds; `kinds` in display order (default: the plugin's kinds in file order). `icon` is the section's glyph, a name from the icon list (default: the plugin's `icon.png`, else its first kind's API group logo; a section of built-in kinds, listed under Kubernetes, gets a generic glyph). `icon` needs k8sman ≥ 0.2.27 (set `minAppVersion`). `after` is deprecated and ignored |
 | `kinds` | map of kind key → Kind | |
 
 Unknown fields are a load error (typos are caught), so a plugin that uses a

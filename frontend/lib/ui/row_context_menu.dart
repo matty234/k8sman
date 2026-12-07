@@ -5,8 +5,10 @@ import '../actions/actions.dart';
 import '../api/client.dart';
 import '../api/models.dart';
 import '../panels/registry.dart';
+import '../plugins/plugin_host.dart' show pluginHost;
 import '../state/app_state.dart';
 import 'detail/detail_sidebar.dart' show resourceActionsFor;
+import 'keys.dart';
 import 'kubectl_menu.dart';
 import 'logs/open_logs.dart' show hasWorkloadLogs, openWorkloadLogs;
 import 'links_ui.dart';
@@ -61,7 +63,7 @@ Future<void> showRowContextMenu(BuildContext context, Offset globalPosition, Res
       item(Icons.filter_alt_off_outlined, 'Exclude ${cellFilter.column} = ${_short(cellFilter.value)}', cellFilter.exclude),
     ],
     if (safe.isNotEmpty) const PopupMenuDivider(height: 9),
-    for (final a in safe) item(a.icon, a.label, () => a.run(context)),
+    for (final a in safe) item(a.icon, a.label, () => a.run(context), shortcut: _keyFor(a, row)),
     if (ctx != null && hasWorkloadLogs(type.kind) && ctx.spec['selector'] != null)
       item(Icons.stream, 'Stream all logs', () => openWorkloadLogs(context, ctx, allContainers: true)),
     const PopupMenuDivider(height: 9),
@@ -81,11 +83,22 @@ Future<void> showRowContextMenu(BuildContext context, Offset globalPosition, Res
       showKubectlMenu(context, globalPosition, app: app, type: type, refs: [(namespace: ns, name: row.name)], pod: object);
     }),
     if (destructive.isNotEmpty) const PopupMenuDivider(height: 9),
-    for (final a in destructive) item(a.icon, a.label, () => a.run(context), danger: true),
+    for (final a in destructive) item(a.icon, a.label, () => a.run(context), danger: true, shortcut: _keyFor(a, row)),
   ];
 
   final chosen = await showContextMenuAt<VoidCallback>(context, globalPosition, entries, constraints: const BoxConstraints(minWidth: 220, maxWidth: 320));
   if (chosen != null && context.mounted) chosen();
+}
+
+/// The table key that runs [a] on the selected row: the built-in letter
+/// keys, or a plugin action's own `shortcut`.
+String? _keyFor(ResourceAction a, TableRowData row) {
+  if (tableKeyFor(a.id) case final k?) return k;
+  if (!a.id.startsWith('plugin.')) return null;
+  for (final p in pluginHost.actionsFor(row.uid)) {
+    if (a.id == 'plugin.${p.plugin}.${p.id}') return p.shortcut;
+  }
+  return null;
 }
 
 /// Long values keep both ends (a pod's hash suffix is what tells it apart).

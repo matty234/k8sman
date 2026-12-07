@@ -69,7 +69,7 @@ void main() {
 
   });
 
-  testWidgets('kinds list: core, then integrations A-Z, then Custom Resources; a saved order wins', (tester) async {
+  testWidgets('kinds list: Kubernetes, then Extensions A-Z, then Custom Resources; a saved order wins within its group', (tester) async {
     final extra = [
       const ResourceType(group: 'gateway.networking.k8s.io', version: 'v1', resource: 'gateways', kind: 'Gateway'),
       const ResourceType(group: 'argoproj.io', version: 'v1alpha1', resource: 'applications', kind: 'Application', custom: true),
@@ -96,8 +96,11 @@ void main() {
       expect(y(order[i - 1]), lessThan(y(order[i])), reason: '${order[i - 1]} before ${order[i]}');
     }
 
+    expect(y('Kubernetes'), lessThan(y('Workloads')));
+    expect(y('Extensions'), lessThan(y('Argo CD')));
+
     await pump(SidebarConfig.defaults.withSectionOrder(['Gateway API', 'Nope', 'Workloads']));
-    expect(y('Gateway API'), lessThan(y('Workloads')));
+    expect(y('Gateway API'), lessThan(y('Argo CD')));
     expect(y('Workloads'), lessThan(y('Network')));
     expect(y('Argo CD'), greaterThan(y('Access Control')));
     expect(y('Argo CD'), lessThan(y('Custom Resources')));

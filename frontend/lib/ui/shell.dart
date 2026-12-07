@@ -108,6 +108,13 @@ class _ShellState extends State<Shell> {
     // "Settings…".
     WindowChrome.onCommandPalette = _palette;
     WindowChrome.onSettings = _settings;
+    // Go ▸ Back / Forward / Overview and Help ▸ Keyboard Shortcuts.
+    WindowChrome.menuActions.addAll({
+      'back': () => _app.navBack(),
+      'forward': () => _app.navForward(),
+      'overview': () => _app.showView(MainView.overview),
+      'keyboardShortcuts': () => showKeyboardHelp(context),
+    });
     // "Alerts" and "Port Forwards" (palette, links) open their dock panes.
     _app = context.read<AppState>()
       ..showInDock = _showInDock
@@ -142,6 +149,7 @@ class _ShellState extends State<Shell> {
     _focus.dispose();
     if (WindowChrome.onCommandPalette == _palette) WindowChrome.onCommandPalette = null;
     if (WindowChrome.onSettings == _settings) WindowChrome.onSettings = null;
+    WindowChrome.menuActions.clear();
     if (_app.showInDock == _showInDock) _app.showInDock = null;
     if (LinkInbox.handler == _openLink) LinkInbox.handler = null;
     StartupGate.release();
@@ -171,6 +179,9 @@ class _ShellState extends State<Shell> {
     final dock = context.watch<LogDock>();
     final detail = app.detail;
     final collapsed = app.inspectorCollapsed;
+    // The collapsed tab belongs to the tables (and the object's own home
+    // page): on other pages it would name an object unrelated to them.
+    final showCollapsed = collapsed && detail != null && (app.view == MainView.resources || app.homePageOf(detail.type) == app.view);
     final shell = CallbackShortcuts(
       bindings: {
         primaryShortcut(LogicalKeyboardKey.keyJ): dock.toggle,
@@ -182,6 +193,8 @@ class _ShellState extends State<Shell> {
         // ⌘[ is outdent in the editors, so text entry keeps it.
         primaryShortcut(LogicalKeyboardKey.bracketLeft): () => textEntryFocused ? null : app.navBack(),
         primaryShortcut(LogicalKeyboardKey.bracketRight): () => textEntryFocused ? null : app.navForward(),
+        // ⌃⌘` (Ctrl+Alt+` elsewhere): back to the previous context.
+        SingleActivator(LogicalKeyboardKey.backquote, control: true, meta: !useCtrlShortcuts, alt: useCtrlShortcuts): () => textEntryFocused ? null : app.switchToLastContext(),
         for (final a in commandPaletteShortcuts) a: _palette,
       },
       child: Focus(
@@ -271,7 +284,7 @@ class _ShellState extends State<Shell> {
                     child: SizedBox(width: sidebar - 4, child: ColoredBox(color: colors.inspector, child: const DetailSidebar())),
                   ),
                 ),
-                if (collapsed) _CollapsedInspector(target: detail),
+                if (showCollapsed) _CollapsedInspector(target: detail),
               ],
             ]);
           }),

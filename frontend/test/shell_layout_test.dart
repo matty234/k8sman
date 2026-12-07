@@ -192,10 +192,10 @@ void main() {
   ) async {
     await pumpShell(tester, FixtureApi(), size: const Size(2000, 900));
     double x(String text) => tester.getTopLeft(find.text(text).first).dx;
-    final before = [x('Name'), x('Namespace'), x('Status')];
+    final before = [x('Name'), x('Ready'), x('Status')];
     await _openWebPod(tester);
     expect(_inspectorVisible(tester), isTrue);
-    expect([x('Name'), x('Namespace'), x('Status')], before);
+    expect([x('Name'), x('Ready'), x('Status')], before);
   });
 }
 

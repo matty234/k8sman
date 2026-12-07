@@ -64,7 +64,16 @@ class NamespacePicker extends StatelessWidget {
                 : Row(children: [
                     Icon(scope.isMulti ? Icons.folder_copy_outlined : Icons.folder_outlined, size: 14, color: theme.hintColor),
                     const SizedBox(width: 6),
-                    Expanded(child: Text(scope.isMulti ? '${scope.namespaces.length} namespaces' : (scope.isAll ? app.allNamespacesLabel : scope.label), overflow: TextOverflow.ellipsis, maxLines: 1, style: theme.textTheme.bodyMedium)),
+                    Expanded(
+                      child: LayoutBuilder(builder: (context, text) {
+                        final style = theme.textTheme.bodyMedium;
+                        var label = scope.isMulti ? '${scope.namespaces.length} namespaces' : (scope.isAll ? app.allNamespacesLabel : scope.label);
+                        // "All names…" says less than "All": shorten it when it won't
+                        // fit a narrow picker (a toolbar beside the inspector).
+                        if (scope.isAll && text.maxWidth < 110 && !_fits(context, label, style, text.maxWidth)) label = 'All';
+                        return Text(label, overflow: TextOverflow.ellipsis, maxLines: 1, style: style);
+                      }),
+                    ),
                     Icon(Icons.unfold_more, size: 14, color: theme.hintColor),
                   ]),
           ),
@@ -772,4 +781,13 @@ class PageScopePicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(width: 200, child: NamespacePicker.scope(value: value, onChanged: onChanged));
+}
+
+/// [text] fits in [width] on one line.
+bool _fits(BuildContext context, String text, TextStyle? style, double width) {
+  final p = TextPainter(text: TextSpan(text: text, style: style), textDirection: TextDirection.ltr, maxLines: 1, textScaler: MediaQuery.textScalerOf(context))
+    ..layout();
+  final w = p.width;
+  p.dispose();
+  return w <= width;
 }

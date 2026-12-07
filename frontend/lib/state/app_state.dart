@@ -464,7 +464,6 @@ class AppState extends ChangeNotifier {
 
   final List<DetailTarget> _detailStack = [];
   DetailTarget? get detail => _detailStack.isEmpty ? null : _detailStack.last;
-  bool get canGoBack => _detailStack.length > 1;
 
   /// Bumped when column config changes so tables re-subscribe.
   int columnsVersion = 0;
@@ -582,6 +581,17 @@ class AppState extends ChangeNotifier {
       if (stale()) return;
       // Open in the Default namespace setting, unless the user picked a
       // scope in this context already (a reconnect keeps it).
+      // A context switch keeps the kind and namespaces the cluster also has.
+      final carry = _carry;
+      _carry = null;
+      if (carry != null) {
+        selectedType ??= types.where((t) => t.gk == carry.gk).firstOrNull;
+        final s = carry.scope;
+        if (s != null && !_scopeChosen && (s.isAll || (namespacesListed && s.namespaces.every(namespaces.contains)))) {
+          _namespaceScope = s;
+          _scopeChosen = true;
+        }
+      }
       if (!_scopeChosen) _namespaceScope = defaultNamespaceScope;
       selectedType ??= typeFor('', 'Pod');
       _previous = null;
@@ -662,9 +672,25 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The kind and namespaces a context switch carries to the new cluster
+  /// (see [init]).
+  ({String? gk, NamespaceScope? scope})? _carry;
+
+  /// The context before the last switch: what "previous context" returns to.
+  String? lastContext;
+
+  /// Back to the context before the last switch (toggles between two).
+  Future<void> switchToLastContext() async {
+    final c = lastContext;
+    if (c != null && c != currentContext) await switchContext(c);
+  }
+
   Future<void> switchContext(String name) async {
     final gen = _supersede();
     _rememberPrevious();
+    if (currentContext.isNotEmpty && name != currentContext && types.isNotEmpty && error == null) lastContext = currentContext;
+    final keepType = selectedType;
+    _carry = (gk: keepType?.gk, scope: _scopeChosen ? _namespaceScope : null);
     // Show the connecting screen right away.
     final info = _info(name);
     loading = true;
@@ -817,6 +843,26 @@ class AppState extends ChangeNotifier {
     }
     // A filtered table is asked for: a home page's Table mode.
     selectType(t, asTable: filter != null);
+    return true;
+  }
+
+  /// The inspector's "Show in Pods ›": the table of kind ([group], [kind])
+  /// for [scope] with [filter] typed in (replacing the kind's remembered
+  /// filter; added to it when that table is already open), and the inspector
+  /// tucked away. False if the kind isn't served.
+  bool showInTable(String group, String kind, {NamespaceScope? scope, String? filter}) {
+    final t = typeFor(group, kind);
+    if (t == null) return false;
+    final open = selectedType == t && view == MainView.resources && (!t.namespaced || scope == null || scope == namespaceScope);
+    if (open && filter != null && filter.trim().isNotEmpty) {
+      filterTable(t, filter.trim());
+    } else {
+      openTable(group, kind, scope: scope, filter: filter);
+    }
+    if (detail != null && !inspectorCollapsed) {
+      inspectorCollapsed = true;
+      notifyListeners();
+    }
     return true;
   }
 
@@ -1060,8 +1106,9 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Follow a reference from inside the sidebar (pushes onto the stack so the
-  /// user can go back). Returns false if the kind isn't served by the cluster.
+  /// Follow a reference from inside the sidebar. Always a new history entry,
+  /// so Back ([navBack]) returns to the object it was followed from.
+  /// Returns false if the kind isn't served by the cluster.
   bool openRef(ObjectRef ref) {
     final t = typeFor(ref.group, ref.kind);
     if (t == null) return false;
@@ -1070,17 +1117,10 @@ class AppState extends ChangeNotifier {
     _seedHistory();
     _detailStack.add(target);
     _remember(target);
-    _recordNav();
+    inspectorCollapsed = false;
+    _recordNav(coalesce: false);
     notifyListeners();
     return true;
-  }
-
-  void back() {
-    if (_detailStack.length > 1) {
-      _detailStack.removeLast();
-      _recordNav(replace: true);
-      notifyListeners();
-    }
   }
 
   /// Bumped each time an open inspector is closed; the table watches it to
@@ -1112,8 +1152,8 @@ class AppState extends ChangeNotifier {
     if (!_navigating && history.current == null && _locatable) history.record(_location, clock.now());
   }
 
-  void _recordNav({bool replace = false}) {
-    if (!_navigating && _locatable) history.record(_location, clock.now(), replace: replace);
+  void _recordNav({bool replace = false, bool coalesce = true}) {
+    if (!_navigating && _locatable) history.record(_location, clock.now(), replace: replace, coalesce: coalesce);
   }
 
   bool get canNavBack => history.canGoBack;
@@ -1121,6 +1161,9 @@ class AppState extends ChangeNotifier {
 
   void navBack() => _go(history.back());
   void navForward() => _go(history.forward());
+
+  /// Jumps to history entry [i] (the back / forward buttons' menus).
+  void navTo(int i) => _go(history.jump(i));
 
   /// Shows [l] without recording it.
   void _go(NavLocation? l) {

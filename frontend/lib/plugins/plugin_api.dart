@@ -175,7 +175,10 @@ class PluginPermissions {
 class PluginNav {
   final String title;
   final List<String> kinds;
-  const PluginNav({required this.title, this.kinds = const []});
+
+  /// The section's glyph: a [pluginIcons] name, or null.
+  final String? icon;
+  const PluginNav({required this.title, this.kinds = const [], this.icon});
 }
 
 /// One plugin folder.
@@ -302,7 +305,7 @@ class PluginInfo {
           ? null
           : PluginNav(title: '${nav['title'] ?? ''}', kinds: [
               for (final k in (nav['kinds'] as List? ?? const [])) '$k',
-            ]),
+            ], icon: (nav['icon'] as String?)?.isEmpty == true ? null : nav['icon'] as String?),
       kindIcons: {for (final e in asMap(j['kindIcons']).entries) e.key: '${e.value}'},
       hasIcon: j['hasIcon'] == true,
       loadMs: (j['loadMs'] as num?)?.toDouble() ?? 0,

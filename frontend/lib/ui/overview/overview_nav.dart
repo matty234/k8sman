@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 
 import '../../api/models.dart';
 import '../../state/app_state.dart';
+import '../../state/table_query.dart' show problemFilter;
 import 'overview_api.dart';
 import 'overview_widgets.dart' show openObject;
 
@@ -80,20 +81,23 @@ OverviewTarget? rowTarget(OverviewData data, OverviewCategory c) {
 /// Where a card's title leads, or null when it has no destination.
 OverviewTarget? titleTarget(OverviewData data, String section) {
   final issues = [for (final i in data.issues) if (data.categories.any((c) => c.id == i.category && c.section == section)) i];
-  // The kind all the card's problems are about, else the default.
+  // The kind all the card's problems are about, else the default; filtered
+  // to its problems when it has any.
   OverviewTarget table(String group, String kind) {
     final kinds = {for (final i in issues) '${i.group}/${i.kind}'};
-    return kinds.length == 1 ? OverviewTarget.table(issues.first.group, issues.first.kind) : OverviewTarget.table(group, kind);
+    if (kinds.length == 1) (group, kind) = (issues.first.group, issues.first.kind);
+    final problems = issues.any((i) => i.group == group && i.kind == kind && i.severity != IssueSeverity.info);
+    return OverviewTarget.table(group, kind, problems ? problemFilter : null);
   }
 
   return switch (section) {
-    'pods' => const OverviewTarget.table('', 'Pod'),
+    'pods' => table('', 'Pod'),
     'workloads' => table('apps', 'Deployment'),
     'jobs' => table('batch', 'Job'),
     'nodes' => const OverviewTarget.page(MainView.nodes),
-    'storage' => const OverviewTarget.table('', 'PersistentVolumeClaim'),
+    'storage' => table('', 'PersistentVolumeClaim'),
     'network' => table('gateway.networking.k8s.io', 'Gateway'),
-    'argocd' => const OverviewTarget.table('argoproj.io', 'Application'),
+    'argocd' => table('argoproj.io', 'Application'),
     'alerts' => const OverviewTarget.page(MainView.alerts),
     _ => null,
   };

@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 
 import '../../api/client.dart';
 import '../../api/models.dart';
+import '../../state/app_state.dart';
+import '../inspector/show_in_table.dart';
 import '../widgets/common.dart';
 
 /// "Owns": the objects whose ownerReferences name this object's uid, grouped
@@ -73,12 +75,32 @@ class _OwnedGroups extends StatelessWidget {
       for (final e in byKind.entries) ...[
         Padding(
           padding: EdgeInsets.fromLTRB(depth * 16.0, 4, 0, 2),
-          child: Text('${e.key} (${e.value.length})', style: theme.textTheme.labelSmall?.copyWith(color: theme.hintColor)),
+          child: Row(children: [
+            Text('${e.key} (${e.value.length})', style: theme.textTheme.labelSmall?.copyWith(color: theme.hintColor)),
+            if (_tableFor(context, e.value) case final open?) ...[const SizedBox(width: 10), ShowInLink('Show in ${e.key}s', onTap: open)],
+          ]),
         ),
         for (final i in e.value) _OwnedRow(item: i, depth: depth),
       ],
     ]);
   }
+}
+
+/// Opens one kind's owned objects in its table (null for one object, or if
+/// the cluster doesn't serve the kind): their namespace, filtered to exactly these names.
+VoidCallback? _tableFor(BuildContext context, List<Json> items) {
+  if (items.length < 2) return null;
+  final first = items.first;
+  final group = '${first['group'] ?? ''}', kind = '${first['kind']}';
+  if (context.read<AppState>().typeFor(group, kind) == null) return null;
+  final namespaces = {for (final i in items) '${i['namespace'] ?? ''}'};
+  return () => showInTable(
+        context,
+        group: group,
+        kind: kind,
+        namespace: namespaces.length == 1 && namespaces.first.isNotEmpty ? namespaces.first : null,
+        filter: namesFilter([for (final i in items) '${i['name']}']),
+      );
 }
 
 class _OwnedRow extends StatefulWidget {

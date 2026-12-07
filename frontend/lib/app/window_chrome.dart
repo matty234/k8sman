@@ -22,6 +22,10 @@ class WindowChrome {
   /// The app menu's Settings… (⌘,), set by the shell.
   static VoidCallback? onSettings;
 
+  /// Native menu items the shell answers: Go ▸ Back / Forward / Overview
+  /// and Help ▸ Keyboard Shortcuts, by method name.
+  static final Map<String, VoidCallback> menuActions = {};
+
   /// Listen for fullscreen changes. Call once at startup (macOS only).
   static void init() {
     if (!nativeMacChrome) return;
@@ -35,6 +39,8 @@ class WindowChrome {
           onSettings?.call();
         case 'openLink':
           if (call.arguments is String) LinkInbox.receive(call.arguments as String);
+        case 'menu':
+          menuActions[call.arguments]?.call();
       }
       return null;
     });
