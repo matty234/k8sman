@@ -164,7 +164,7 @@ class _NodeViewState extends State<_NodeView> {
               Flexible(child: SectionSummary(pods == null ? '' : _podSummary(pods))),
               if (pods != null && pods.isNotEmpty) ...[
                 const SizedBox(width: 10),
-                ShowInLink('Show in Pods', onTap: () => showInTable(context, kind: 'Pod', filter: 'node=${ctx.name}')),
+                ShowInLink('Show in Pods', onTap: () => showInTable(context, kind: 'Pod', filter: 'node=/^${RegExp.escape(ctx.name)}\$/')),
               ],
             ]),
             child: snap.hasError
