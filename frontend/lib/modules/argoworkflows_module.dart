@@ -34,7 +34,7 @@ class ArgoWorkflowsModule extends AppModule {
           'argoproj.io/WorkflowTaskSet',
           'argoproj.io/WorkflowTaskResult',
           'argoproj.io/WorkflowArtifactGCTask',
-        ]),
+        ], logoGroup: 'argoproj.io'),
       ];
 
   @override

@@ -32,17 +32,17 @@ import 'widgets/context_menu.dart';
 /// theirs (Gateway API, Monitoring, Argo CD, …). Anything not listed lands
 /// in "Custom Resources" (CRDs, grouped by API group) or "Other".
 const _coreSections = [
-  NavGroup('Workloads', ['/Pod', 'apps/Deployment', 'apps/StatefulSet', 'apps/DaemonSet', 'apps/ReplicaSet', 'batch/Job', 'batch/CronJob']),
-  NavGroup('Network', ['/Service', 'networking.k8s.io/Ingress', 'networking.k8s.io/IngressClass', 'discovery.k8s.io/EndpointSlice', '/Endpoints', 'networking.k8s.io/NetworkPolicy']),
-  NavGroup('Config', ['/ConfigMap', '/Secret', '/ServiceAccount', 'autoscaling/HorizontalPodAutoscaler', '/ResourceQuota', '/LimitRange', 'policy/PodDisruptionBudget']),
-  NavGroup('Storage', ['/PersistentVolumeClaim', '/PersistentVolume', 'storage.k8s.io/StorageClass']),
-  NavGroup('Cluster', ['/Node', '/Namespace', '/Event', 'apiextensions.k8s.io/CustomResourceDefinition', 'apiregistration.k8s.io/APIService']),
+  NavGroup('Workloads', ['/Pod', 'apps/Deployment', 'apps/StatefulSet', 'apps/DaemonSet', 'apps/ReplicaSet', 'batch/Job', 'batch/CronJob'], icon: Icons.widgets_outlined, builtin: true),
+  NavGroup('Network', ['/Service', 'networking.k8s.io/Ingress', 'networking.k8s.io/IngressClass', 'discovery.k8s.io/EndpointSlice', '/Endpoints', 'networking.k8s.io/NetworkPolicy'], icon: Icons.public, builtin: true),
+  NavGroup('Config', ['/ConfigMap', '/Secret', '/ServiceAccount', 'autoscaling/HorizontalPodAutoscaler', '/ResourceQuota', '/LimitRange', 'policy/PodDisruptionBudget'], icon: Icons.tune, builtin: true),
+  NavGroup('Storage', ['/PersistentVolumeClaim', '/PersistentVolume', 'storage.k8s.io/StorageClass'], icon: Icons.storage_outlined, builtin: true),
+  NavGroup('Cluster', ['/Node', '/Namespace', '/Event', 'apiextensions.k8s.io/CustomResourceDefinition', 'apiregistration.k8s.io/APIService'], icon: Icons.dns_outlined, builtin: true),
   NavGroup('Access Control', [
     'rbac.authorization.k8s.io/Role',
     'rbac.authorization.k8s.io/ClusterRole',
     'rbac.authorization.k8s.io/RoleBinding',
     'rbac.authorization.k8s.io/ClusterRoleBinding',
-  ]),
+  ], icon: Icons.lock_person_outlined, builtin: true),
   NavGroup('Admission', [
     'admissionregistration.k8s.io/ValidatingAdmissionPolicy',
     'admissionregistration.k8s.io/ValidatingAdmissionPolicyBinding',
@@ -50,8 +50,31 @@ const _coreSections = [
     'admissionregistration.k8s.io/MutatingAdmissionPolicyBinding',
     'admissionregistration.k8s.io/ValidatingWebhookConfiguration',
     'admissionregistration.k8s.io/MutatingWebhookConfiguration',
-  ]),
+  ], icon: Icons.gavel, builtin: true),
 ];
+
+/// The uncurated sections' glyphs.
+const _otherIcon = Icons.more_horiz;
+const _customIcon = Icons.extension_outlined;
+
+/// The kinds list's two groups, like the Finder sidebar's.
+enum NavTier {
+  kubernetes('Kubernetes'),
+  extensions('Extensions');
+
+  final String label;
+  const NavTier(this.label);
+}
+
+/// Where section [g] goes: the core sections, and plugin sections whose
+/// kinds (those [types] serves) are all built-in, under Kubernetes;
+/// modules' sections and CRD-backed plugins' under Extensions.
+NavTier navTierOf(NavGroup g, List<ResourceType> types) {
+  if (g.builtin) return NavTier.kubernetes;
+  if (g.pluginId == null) return NavTier.extensions;
+  final served = [for (final t in types) if (g.kinds.contains(t.gk)) t];
+  return served.isNotEmpty && served.every((t) => !t.custom) ? NavTier.kubernetes : NavTier.extensions;
+}
 
 /// The core sections, then the enabled modules' and the active plugins'
 /// sorted by title (the default order, before the user's own).
@@ -61,14 +84,35 @@ List<NavGroup> _defaultSections(AppState app) => [
         ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase())),
     ];
 
-/// The kinds list's sections in the user's order (Custom Resources and
-/// Other always follow).
-List<String> sectionTitles(AppState app) => app.sidebar.orderSections([for (final g in _defaultSections(app)) g.title]);
+/// The kinds list's sections by group, each in the user's order (Other
+/// follows Kubernetes' and Custom Resources Extensions'). The saved order
+/// is one flat list; it applies within each group.
+Map<NavTier, List<NavGroup>> navTiers(AppState app) {
+  final defaults = _defaultSections(app);
+  final by = {for (final g in defaults) g.title: g};
+  final out = {for (final t in NavTier.values) t: <NavGroup>[]};
+  for (final title in app.sidebar.orderSections([for (final g in defaults) g.title])) {
+    final g = by[title]!;
+    out[navTierOf(g, app.types)]!.add(g);
+  }
+  return out;
+}
 
-/// Section title → kinds, in display order.
-Map<String, List<String>> _curatedFor(AppState app) {
-  final by = {for (final g in _defaultSections(app)) g.title: g.kinds};
-  return {for (final t in sectionTitles(app)) t: by[t]!};
+/// Section [g]'s glyph: monochrome under Kubernetes (its icon, else a
+/// generic one), the project's logo under Extensions (a module's logo
+/// group, else a plugin's icon.png, else its first kind's API group).
+Widget navSectionIcon(NavGroup g, {required NavTier tier, double size = 15, Color? color}) {
+  Widget glyph(IconData i) => Icon(i, size: size, color: color);
+  if (g.icon != null) return glyph(g.icon!);
+  if (tier == NavTier.kubernetes) return glyph(_customIcon);
+  if (g.logoGroup != null) return GroupIcon(group: g.logoGroup!, size: size, plain: true);
+  final p = g.pluginId == null ? null : pluginHost.activePlugin(g.pluginId!);
+  if (p != null && p.hasIcon) {
+    final png = pluginHost.iconBytes(p.id);
+    if (png != null) return Image.memory(png, width: size, height: size);
+  }
+  final group = g.kinds.isEmpty ? '' : g.kinds.first.split('/').first;
+  return group.isEmpty ? glyph(_customIcon) : GroupIcon(group: group, size: size, plain: true);
 }
 
 /// Source-list glyphs for well-known kinds (others get a generic one).
@@ -363,7 +407,11 @@ class _ResourceNavState extends State<ResourceNav> with PollingState {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
-    final curated = _curatedFor(app);
+    final tiers = navTiers(app);
+    final curated = {
+      for (final t in NavTier.values)
+        for (final g in tiers[t]!) g.title: g.kinds,
+    };
     final groups = _group(app.types, curated, homes: kindHomes(app).keys.toSet());
     // A new context (once connected): its badges right away.
     final connected = !app.loading && app.error == null && app.types.isNotEmpty;
@@ -438,14 +486,70 @@ class _ResourceNavState extends State<ResourceNav> with PollingState {
         Expanded(
           child: ListenableBuilder(listenable: _summary, builder: (context, _) {
             final problems = _summary.forContext(app.api.context);
-            KindProblems? worstIn(List<ResourceType> types) {
+            // The worst severity among [types], with their problems summed.
+            KindProblems? worstIn(Iterable<ResourceType> types) {
               KindProblems? w;
+              var count = 0;
+              final labels = <String>{};
               for (final t in types) {
                 final p = problems[t.gk];
-                if (p != null && (w == null || p.severity.index < w.severity.index)) w = p;
+                if (p == null) continue;
+                count += p.count;
+                labels.addAll(p.labels);
+                if (w == null || p.severity.index < w.severity.index) w = p;
               }
-              return w;
+              return w == null ? null : KindProblems(count: count, severity: w.severity, labels: labels.toList());
             }
+
+            final selected = app.view == MainView.resources ? app.selectedType : null;
+            // A section's row, then its kinds while it's open. [indent]: the
+            // row's; its kinds' icons line up under its label.
+            List<Widget> section(String title, List<ResourceType> kinds, Widget Function(Color) leading, {double indent = 10}) {
+              // Highlighted here even when a pin shows it too, so the list
+              // always marks (and expands to) where you are.
+              final here = selected != null && kinds.contains(selected);
+              final collapsed = _isCollapsed(title, holdsSelection: here);
+              return [
+                _SectionRow(
+                  title: title,
+                  leading: leading,
+                  indent: indent,
+                  collapsed: collapsed,
+                  holdsSelection: here,
+                  problems: collapsed ? worstIn(kinds) : null,
+                  onTap: () => _toggle(title, currentlyCollapsed: collapsed),
+                ),
+                if (!collapsed)
+                  for (final t in kinds) _NavItem(type: t, indent: indent + 23, problems: problems[t.gk], selected: t == selected),
+              ];
+            }
+
+            // A group: its header, then its sections unless it's folded.
+            List<Widget> tier(NavTier t, List<List<Widget> Function()> sections, Iterable<ResourceType> kinds) {
+              if (sections.isEmpty) return const [];
+              final key = 'tier:${t.label}';
+              final collapsed = _navExplicit[key] == false;
+              return [
+                _TierHeader(
+                  title: t.label,
+                  collapsed: collapsed,
+                  problems: collapsed ? worstIn(kinds) : null,
+                  onTap: () => setState(() => _navExplicit[key] = collapsed),
+                ),
+                if (!collapsed)
+                  for (final s in sections) ...s(),
+              ];
+            }
+
+            // Curated sections (incl. CRD-based ones like Argo CD) stand on
+            // their own; only uncurated API groups nest under "Custom Resources".
+            final custom = [for (final e in groups.entries) if (!curated.containsKey(e.key) && e.key != 'Other') e];
+            final customKinds = [for (final e in custom) ...e.value];
+            final customHere = selected != null && customKinds.contains(selected);
+            final customCollapsed = _isCollapsed('Custom Resources', holdsSelection: customHere);
+            final kube = [for (final g in tiers[NavTier.kubernetes]!) if (groups[g.title] != null) g];
+            final ext = [for (final g in tiers[NavTier.extensions]!) if (groups[g.title] != null) g];
+            Widget Function(Color) glyph(IconData i) => (c) => Icon(i, size: 15, color: c);
             return ListView(
             padding: const EdgeInsets.only(bottom: 12),
             children: [
@@ -456,44 +560,43 @@ class _ResourceNavState extends State<ResourceNav> with PollingState {
                   GestureDetector(
                     behavior: HitTestBehavior.translucent,
                     onSecondaryTapUp: (d) => showSidebarMenu(context, d.globalPosition, _viewsSectionMenu(context)),
-                    child: _GroupHeader(title: 'Views', collapsed: collapsed, onTap: () => _toggle('Views', currentlyCollapsed: collapsed)),
+                    child: _TierHeader(title: 'Views', collapsed: collapsed, onTap: () => _toggle('Views', currentlyCollapsed: collapsed)),
                   ),
                   if (app.viewNotice != null) _ViewNotice(text: app.viewNotice!, onDismiss: app.dismissViewNotice),
                   if (!collapsed)
                     for (final v in app.viewsHere) _ViewItem(view: v),
                 ];
               }(),
-              for (final (i, g) in groups.entries.indexed) ...() {
-                // Curated sections (incl. CRD-based ones like Argo CD) stand on
-                // their own; only uncurated API groups nest under "Custom Resources".
-                bool isCustomSection(String key) => !curated.containsKey(key) && key != 'Other';
-                final custom = isCustomSection(g.key);
-                final firstCustom = custom && (i == 0 || !isCustomSection(groups.keys.elementAt(i - 1)));
-                // Highlighted here even when a pin shows it too, so the list
-                // always marks (and expands to) where you are.
-                final selectedHere = app.view == MainView.resources && g.value.contains(app.selectedType);
-                final customSelected = app.view == MainView.resources && app.selectedType != null && isCustomSection(groups.entries.firstWhere((e) => e.value.contains(app.selectedType), orElse: () => const MapEntry('', [])).key);
-                final customCollapsed = _isCollapsed('Custom Resources', holdsSelection: customSelected);
-                final collapsed = _isCollapsed(g.key, holdsSelection: selectedHere);
-                return [
-                  // One umbrella header for all CRD groups, collapsed by default.
-                  if (firstCustom)
-                    _GroupHeader(title: 'Custom Resources', collapsed: customCollapsed, onTap: () => _toggle('Custom Resources', currentlyCollapsed: customCollapsed)),
-                  if (!custom || !customCollapsed) ...[
-                    _GroupHeader(
-                      title: g.key,
-                      group: custom ? g.key : null,
-                      nested: custom,
-                      collapsed: collapsed,
-                      problems: collapsed ? worstIn(g.value) : null,
-                      onTap: () => _toggle(g.key, currentlyCollapsed: collapsed),
-                    ),
-                    if (!collapsed)
-                      for (final t in g.value)
-                        _NavItem(type: t, nested: custom, problems: problems[t.gk], selected: app.view == MainView.resources && app.selectedType == t),
-                  ],
-                ];
-              }(),
+              ...tier(
+                NavTier.kubernetes,
+                [
+                  for (final g in kube) () => section(g.title, groups[g.title]!, (c) => navSectionIcon(g, tier: NavTier.kubernetes, color: c)),
+                  if (groups['Other'] != null) () => section('Other', groups['Other']!, glyph(_otherIcon)),
+                ],
+                [for (final g in kube) ...groups[g.title]!, ...?groups['Other']],
+              ),
+              ...tier(
+                NavTier.extensions,
+                [
+                  for (final g in ext) () => section(g.title, groups[g.title]!, (c) => navSectionIcon(g, tier: NavTier.extensions, color: c)),
+                  // One row for all CRD groups, collapsed by default; each
+                  // group nests under it with its logo.
+                  if (custom.isNotEmpty)
+                    () => [
+                          _SectionRow(
+                            title: 'Custom Resources',
+                            leading: glyph(_customIcon),
+                            collapsed: customCollapsed,
+                            holdsSelection: customHere,
+                            problems: customCollapsed ? worstIn(customKinds) : null,
+                            onTap: () => _toggle('Custom Resources', currentlyCollapsed: customCollapsed),
+                          ),
+                          if (!customCollapsed)
+                            for (final e in custom) ...section(e.key, e.value, (_) => GroupIcon(group: e.key, size: 15, plain: true), indent: 33),
+                        ],
+                ],
+                [for (final g in ext) ...groups[g.title]!, ...customKinds],
+              ),
             ],
           );
           }),
@@ -537,62 +640,94 @@ class _ResourceNavState extends State<ResourceNav> with PollingState {
   }
 }
 
-class _GroupHeader extends StatelessWidget {
+/// A group's header ("Kubernetes", "Extensions", "Views"), quiet like the
+/// Finder's: click to fold the group; the disclosure shows on hover.
+class _TierHeader extends StatelessWidget {
   final String title;
-
-  /// API group of a custom-resource section (shows its icon).
-  final String? group;
   final bool collapsed;
   final VoidCallback onTap;
 
-  /// CRD groups nest (indent) under the "Custom Resources" header.
-  final bool nested;
-
-  /// Collapsed sections: the worst problem among their kinds (a dot).
+  /// A folded group: the worst problem among its kinds (a dot).
   final KindProblems? problems;
-  const _GroupHeader({required this.title, this.group, required this.collapsed, required this.onTap, this.nested = false, this.problems});
+  const _TierHeader({required this.title, required this.collapsed, required this.onTap, this.problems});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final faint = AppColors.of(context).faint;
     return Hoverable(
+      key: ValueKey('nav-tier-$title'),
       onTap: onTap,
       cursor: SystemMouseCursors.basic,
       builder: (h) => Padding(
-        padding: EdgeInsets.fromLTRB(nested ? 26 : 18, nested ? 8 : 16, 14, 4),
-        child: Row(children: [
-          if (group != null) ...[GroupIcon(group: group!, size: nested ? 15 : 14), const SizedBox(width: 6)],
-          Expanded(
-            child: Text(title,
-                overflow: TextOverflow.ellipsis,
-                maxLines: 1,
-                // CRD groups read as rows (a name, not a section label).
-                style: nested
-                    ? theme.textTheme.bodyMedium?.copyWith(color: theme.hintColor, fontWeight: FontWeight.w500)
-                    : theme.textTheme.labelSmall?.copyWith(
-                        color: theme.hintColor,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.2,
-                      )),
-          ),
-          if (problems != null)
-            Tooltip(
-              waitDuration: const Duration(milliseconds: 600),
-              message: 'Problems inside (all namespaces)',
-              child: Container(
-                key: ValueKey('nav-group-problem-$title'),
-                width: 6,
-                height: 6,
-                margin: const EdgeInsets.only(right: 4),
-                decoration: BoxDecoration(color: severityColor(context, problems!.severity.badge), shape: BoxShape.circle),
-              ),
+        padding: const EdgeInsets.fromLTRB(18, 14, 16, 4),
+        child: SizedBox(
+          height: 14,
+          child: Row(children: [
+            Expanded(
+              child: Text(title,
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
+                  style: theme.textTheme.labelSmall?.copyWith(color: faint, fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.1)),
             ),
-          // Like Finder: the disclosure shows on hover (and when collapsed).
-          if (h || collapsed) Icon(collapsed ? Icons.chevron_right : Icons.expand_more, size: 14, color: h ? theme.hintColor : faint),
-        ]),
+            if (problems != null)
+              Tooltip(
+                waitDuration: const Duration(milliseconds: 600),
+                message: 'Problems inside (all namespaces)',
+                child: Container(
+                  key: ValueKey('nav-group-problem-$title'),
+                  width: 6,
+                  height: 6,
+                  margin: const EdgeInsets.only(left: 6),
+                  decoration: BoxDecoration(color: severityColor(context, problems!.severity.badge), shape: BoxShape.circle),
+                ),
+              ),
+            if (h) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(collapsed ? Icons.chevron_right : Icons.expand_more, size: 14, color: theme.hintColor)),
+          ]),
+        ),
       ),
+    );
+  }
+}
+
+/// A section of the kinds list ("Workloads", "Argo CD", a CRD group): a
+/// source-list row with its glyph; click to open or close it.
+class _SectionRow extends StatelessWidget {
+  final String title;
+  final Widget Function(Color color) leading;
+  final bool collapsed;
+
+  /// One of its kinds is selected: accent glyph, bolder label.
+  final bool holdsSelection;
+
+  /// A closed section: its kinds' problems, summed (a badge).
+  final KindProblems? problems;
+  final double indent;
+  final VoidCallback onTap;
+  const _SectionRow(
+      {required this.title, required this.leading, required this.collapsed, required this.holdsSelection, required this.onTap, this.problems, this.indent = 10});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final p = problems;
+    return _SourceListItem(
+      key: ValueKey('nav-section-$title'),
+      leading: leading,
+      label: title,
+      indent: indent,
+      selected: false,
+      accent: holdsSelection,
+      weight: holdsSelection ? FontWeight.w600 : (collapsed ? FontWeight.w400 : FontWeight.w500),
+      trailing: p == null
+          ? null
+          : Tooltip(
+              waitDuration: const Duration(milliseconds: 600),
+              message: '${p.count} with problems inside (all namespaces)',
+              child: _ProblemBadge(key: ValueKey('nav-group-problem-$title'), problems: p),
+            ),
+      hoverTrailing: Icon(collapsed ? Icons.chevron_right : Icons.expand_more, size: 14, color: theme.hintColor),
+      onTap: onTap,
     );
   }
 }
@@ -613,18 +748,38 @@ class _SourceListItem extends StatelessWidget {
   final VoidCallback onTap;
   final Widget? trailing;
 
+  /// Shown after [trailing] while the pointer is over the row.
+  final Widget? hoverTrailing;
+
+  /// The glyph in the accent colour without the selection's fill (a
+  /// section holding the selection).
+  final bool accent;
+
+  /// The label's weight (default: w500 selected, else w400).
+  final FontWeight? weight;
+
   /// Right-click (context menu) at a global position.
   final void Function(Offset globalPosition)? onSecondaryTap;
 
   const _SourceListItem(
       {super.key,
-      this.icon, this.leading, required this.label, required this.selected, required this.onTap, this.trailing, this.indent = 10, this.onSecondaryTap});
+      this.icon,
+      this.leading,
+      required this.label,
+      required this.selected,
+      required this.onTap,
+      this.trailing,
+      this.hoverTrailing,
+      this.accent = false,
+      this.weight,
+      this.indent = 10,
+      this.onSecondaryTap});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = AppColors.of(context);
-    final iconColor = selected ? theme.colorScheme.primary : theme.hintColor;
+    final iconColor = selected || accent ? theme.colorScheme.primary : theme.hintColor;
     final row = Hoverable(
       onTap: onTap,
       cursor: SystemMouseCursors.basic,
@@ -651,10 +806,11 @@ class _SourceListItem extends StatelessWidget {
               label,
               overflow: TextOverflow.ellipsis,
               maxLines: 1,
-              style: theme.textTheme.bodyMedium?.copyWith(fontWeight: selected ? FontWeight.w500 : FontWeight.w400),
+              style: theme.textTheme.bodyMedium?.copyWith(fontWeight: weight ?? (selected ? FontWeight.w500 : FontWeight.w400)),
             ),
           ),
           ?trailing,
+          if (h && hoverTrailing != null) Padding(padding: const EdgeInsets.only(left: 4), child: hoverTrailing),
         ]),
       ),
     );
@@ -670,9 +826,10 @@ class _NavItem extends StatelessWidget {
   /// Objects of this kind with problems (all namespaces), if any.
   final KindProblems? problems;
 
-  /// Items of CRD groups nested under "Custom Resources" indent one level.
-  final bool nested;
-  const _NavItem({required this.type, required this.selected, this.nested = false, this.problems});
+  /// The row's indent: its icon lines up under its section's label (one
+  /// level further under a CRD group nested in Custom Resources).
+  final double indent;
+  const _NavItem({required this.type, required this.selected, this.indent = 33, this.problems});
 
   @override
   Widget build(BuildContext context) {
@@ -681,8 +838,7 @@ class _NavItem extends StatelessWidget {
       key: ValueKey('nav-kind-${type.gk}'),
       leading: (color) => Icon(navKindIcon(type), size: 15, color: color),
       label: kindLabel(type),
-      // Nested: the kind's icon lines up under its group's name.
-      indent: nested ? 41 : 10,
+      indent: indent,
       selected: selected,
       trailing: p == null ? null : _ProblemBadge(problems: p),
       onTap: () => context.read<AppState>().selectType(type),
@@ -702,7 +858,7 @@ class _NavItem extends StatelessWidget {
 /// A kind row's problem count: a dot and a number in the severity colour.
 class _ProblemBadge extends StatelessWidget {
   final KindProblems problems;
-  const _ProblemBadge({required this.problems});
+  const _ProblemBadge({super.key, required this.problems});
 
   @override
   Widget build(BuildContext context) {
