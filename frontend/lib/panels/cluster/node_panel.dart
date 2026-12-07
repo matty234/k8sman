@@ -14,6 +14,7 @@ import '../../ui/widgets/common.dart';
 import '../../util/k8s.dart';
 import '../../util/text.dart';
 import '../../ui/inspector/inspector.dart';
+import '../../ui/inspector/show_in_table.dart';
 import '../panel.dart';
 import 'logic.dart';
 import 'widgets.dart';
@@ -159,7 +160,13 @@ class _NodeViewState extends State<_NodeView> {
           InspectorSection(
             id: 'node-pods',
             title: 'Pods',
-            trailing: SectionSummary(pods == null ? '' : _podSummary(pods)),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(child: SectionSummary(pods == null ? '' : _podSummary(pods))),
+              if (pods != null && pods.isNotEmpty) ...[
+                const SizedBox(width: 10),
+                ShowInLink('Show in Pods', onTap: () => showInTable(context, kind: 'Pod', filter: 'node=${ctx.name}')),
+              ],
+            ]),
             child: snap.hasError
                 ? InlineMessage('${snap.error}', isError: true)
                 : pods == null

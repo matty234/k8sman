@@ -819,6 +819,26 @@ class AppState extends ChangeNotifier {
     return true;
   }
 
+  /// The inspector's "Show in Pods ›": the table of kind ([group], [kind])
+  /// for [scope] with [filter] typed in (replacing the kind's remembered
+  /// filter; added to it when that table is already open), and the inspector
+  /// tucked away. False if the kind isn't served.
+  bool showInTable(String group, String kind, {NamespaceScope? scope, String? filter}) {
+    final t = typeFor(group, kind);
+    if (t == null) return false;
+    final open = selectedType == t && view == MainView.resources && (!t.namespaced || scope == null || scope == namespaceScope);
+    if (open && filter != null && filter.trim().isNotEmpty) {
+      filterTable(t, filter.trim());
+    } else {
+      openTable(group, kind, scope: scope, filter: filter);
+    }
+    if (detail != null && !inspectorCollapsed) {
+      inspectorCollapsed = true;
+      notifyListeners();
+    }
+    return true;
+  }
+
   /// A term for a kind's table to add to its filter (an inspector label's
   /// "Filter by this label"), until that table takes it.
   ({String gk, String term})? _filterTerm;

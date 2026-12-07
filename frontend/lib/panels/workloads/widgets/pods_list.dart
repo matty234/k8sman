@@ -4,6 +4,7 @@ import '../../../actions/actions.dart';
 import '../../../api/client.dart';
 import '../../../api/models.dart';
 import '../../../ui/inspector/inspector.dart';
+import '../../../ui/inspector/show_in_table.dart';
 import '../../../ui/theme.dart';
 import '../../../ui/widgets/common.dart';
 import '../../../util/text.dart';
@@ -129,7 +130,13 @@ class _PodsListState extends State<PodsList> {
         title: title,
         trailing: pods == null || pods.isEmpty
             ? null
-            : SectionSummary(podCountsSummary(pods), color: problems > 0 ? severityColor(context, Severity.warn) : null),
+            : Row(mainAxisSize: MainAxisSize.min, children: [
+                Flexible(child: SectionSummary(podCountsSummary(pods), color: problems > 0 ? severityColor(context, Severity.warn) : null)),
+                if (selectorFilter(widget.selector) case final f?) ...[
+                  const SizedBox(width: 10),
+                  ShowInLink('Show in Pods', onTap: () => showInTable(context, kind: 'Pod', namespace: widget.namespace, filter: f)),
+                ],
+              ]),
         child: body,
       );
     },
