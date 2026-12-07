@@ -5,6 +5,8 @@ import 'fuzzy.dart';
 /// The result groups, in their default order (also the tie-break order when
 /// two groups' best matches score the same).
 enum PaletteGroup {
+  /// Objects and kinds visited lately: only with no query.
+  recent('Recent'),
   pages('Pages'),
   views('Views'),
   kinds('Resource Kinds'),
@@ -15,6 +17,18 @@ enum PaletteGroup {
 
   final String label;
   const PaletteGroup(this.label);
+
+  /// What an item's type label says when the group header already does
+  /// ("Page" under Pages): those rows leave it out.
+  bool saidByHeader(String typeLabel) => switch (this) {
+        pages => typeLabel == 'Page',
+        views => typeLabel == 'View',
+        kinds => typeLabel == 'Kind',
+        namespaces => typeLabel == 'Namespace' || typeLabel == 'Namespaces',
+        contexts => typeLabel == 'Context',
+        actions => typeLabel == 'Action',
+        recent || objects => false,
+      };
 }
 
 /// One palette result.
@@ -93,6 +107,7 @@ class PaletteSection {
 
 /// Most results each group shows while searching, and with no query.
 const _searchCaps = {
+  PaletteGroup.recent: 0,
   PaletteGroup.pages: 5,
   PaletteGroup.views: 6,
   PaletteGroup.kinds: 8,
@@ -102,11 +117,12 @@ const _searchCaps = {
   PaletteGroup.actions: 5,
 };
 const _browseCaps = {
+  PaletteGroup.recent: 5,
   PaletteGroup.pages: 20,
   PaletteGroup.views: 8,
   PaletteGroup.kinds: 0,
   PaletteGroup.objects: 0,
-  PaletteGroup.namespaces: 6,
+  PaletteGroup.namespaces: 0,
   PaletteGroup.contexts: 6,
   PaletteGroup.actions: 10,
 };
@@ -115,8 +131,22 @@ const _browseCaps = {
 /// matches are close (typing "dep" should lead with the Deployment kind).
 const _groupBias = {PaletteGroup.pages: 12, PaletteGroup.views: 11, PaletteGroup.kinds: 10, PaletteGroup.actions: 4};
 
-/// Ranks [items] for [query]. With no query: the groups in default order,
-/// capped (objects and kinds only appear once you type). Otherwise each
+/// The groups' order with no query: where you've been first, then saved
+/// views, then pages.
+const _browseOrder = [
+  PaletteGroup.recent,
+  PaletteGroup.views,
+  PaletteGroup.pages,
+  PaletteGroup.kinds,
+  PaletteGroup.objects,
+  PaletteGroup.namespaces,
+  PaletteGroup.contexts,
+  PaletteGroup.actions,
+];
+
+/// Ranks [items] for [query]. With no query: Recent, Views, Pages, then
+/// the rest, capped (objects, kinds and namespaces only appear once you
+/// type; Recent only before). Otherwise each
 /// group's matches best first, and groups ordered by their best match.
 List<PaletteSection> rankPalette(String query, List<PaletteItem> items) {
   final q = query.trim().toLowerCase();
@@ -129,7 +159,7 @@ List<PaletteSection> rankPalette(String query, List<PaletteItem> items) {
   }
   final caps = q.isEmpty ? _browseCaps : _searchCaps;
   final sections = <(int, PaletteSection)>[];
-  for (final g in PaletteGroup.values) {
+  for (final g in q.isEmpty ? _browseOrder : PaletteGroup.values) {
     final list = byGroup[g];
     final cap = caps[g] ?? 0;
     if (list == null || cap == 0) continue;

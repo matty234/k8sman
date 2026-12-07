@@ -369,7 +369,8 @@ class _ResultRow extends StatelessWidget {
       radius: 6,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(children: [
-        SizedBox(width: 18, child: Center(child: item.icon(active ? fg : theme.colorScheme.primary))),
+        // Greyscale; the highlighted row alone carries the accent.
+        SizedBox(width: 18, child: Center(child: item.icon(active ? fg : theme.hintColor))),
         const SizedBox(width: 9),
         Expanded(
           child: Row(children: [
@@ -392,7 +393,7 @@ class _ResultRow extends StatelessWidget {
           Text(item.shortcut!, style: small),
           const SizedBox(width: 10),
         ],
-        Text(item.typeLabel, style: small),
+        if (!item.group.saidByHeader(item.typeLabel)) Text(item.typeLabel, style: small),
       ]),
     );
     return item.tooltip == null ? row : Tooltip(message: item.tooltip!, child: row);

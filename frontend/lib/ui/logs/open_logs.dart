@@ -7,7 +7,6 @@ import '../../api/models.dart';
 import '../../panels/panel.dart';
 import '../../state/log_dock.dart';
 import '../../util/k8s.dart';
-import '../keys.dart';
 
 /// Action id for opening logs. The inspector shows it first and keeps it
 /// in read-only mode (it doesn't mutate anything).
@@ -23,7 +22,7 @@ ResourceAction podLogsAction(PanelContext ctx) => ResourceAction(
   id: kLogsActionId,
   label: 'Logs',
   icon: Icons.notes,
-  tooltip: 'Open logs in the bottom panel (${shortcutLabel('J')} toggles it)',
+  tooltip: 'Open logs in the bottom panel',
   run: (context) async => openPodLogs(context, ctx.object),
 );
 
