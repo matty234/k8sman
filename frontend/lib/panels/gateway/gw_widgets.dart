@@ -10,6 +10,7 @@ import '../../ui/theme.dart';
 import '../../ui/widgets/common.dart';
 import '../../util/k8s.dart';
 import 'gw_model.dart';
+import 'inference_model.dart' show PoolBackend;
 import '../../ui/widgets/atoms.dart';
 
 /// Route kinds this cluster serves (TLS/TCP/UDP routes are experimental).
@@ -105,7 +106,10 @@ class BackendLine extends StatelessWidget {
   final bool? exists;
   final bool notPermitted;
   final String? suffix;
-  const BackendLine(this.ref, {super.key, required this.fromNamespace, this.percent, this.exists, this.notPermitted = false, this.suffix});
+
+  /// For an InferencePool backend: its ready endpoints.
+  final PoolBackend? pool;
+  const BackendLine(this.ref, {super.key, required this.fromNamespace, this.percent, this.exists, this.notPermitted = false, this.suffix, this.pool});
 
   @override
   Widget build(BuildContext context) {
@@ -119,7 +123,10 @@ class BackendLine extends StatelessWidget {
       ]),
       if (percent != null) Text('$percent%', style: monoStyle(context, size: 11.5)),
       if (suffix != null) HintText(suffix!),
-      if (exists == false) StatusBadge('${ref.kind} not found', dense: true, severity: Severity.error),
+      if (exists == false) StatusBadge(pool?.groupNotServed == true ? '${ref.group} not served' : '${ref.kind} not found', dense: true, severity: Severity.error),
+      if (pool case final p? when !p.missing)
+        StatusBadge('${p.ready}/${p.selected} ready',
+            dense: true, severity: p.ready == 0 ? Severity.error : (p.ready < p.selected ? Severity.warn : Severity.ok)),
       if (notPermitted) const StatusBadge('needs ReferenceGrant', dense: true, severity: Severity.error),
     ]);
   }

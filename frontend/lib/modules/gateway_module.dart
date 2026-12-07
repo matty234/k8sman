@@ -33,6 +33,10 @@ class GatewayModule extends AppModule {
           'gateway.networking.k8s.io/TCPRoute',
           'gateway.networking.k8s.io/UDPRoute',
           'gateway.networking.k8s.io/ReferenceGrant',
+          'inference.networking.k8s.io/InferencePool',
+          'inference.networking.x-k8s.io/InferencePool',
+          'inference.networking.x-k8s.io/InferenceObjective',
+          'inference.networking.x-k8s.io/InferenceModel',
         ]),
       ];
 
