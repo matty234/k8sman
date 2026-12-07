@@ -30,9 +30,10 @@ Future<void> openResourceEditor(BuildContext context, DetailTarget target, {bool
     Navigator.of(context).push(_route(ResourceEditorScreen(target: target, statusMode: statusMode)));
 
 /// Opens the full-window editor to create resources, starting from [kind]'s
-/// template (or a Deployment) in [namespace] (else the app's namespace).
-Future<void> openCreateResource(BuildContext context, {ResourceType? kind, String? namespace}) =>
-    Navigator.of(context).push(_route(ResourceEditorScreen(kind: kind, namespace: namespace)));
+/// template (or a Deployment) in [namespace] (else the app's namespace), or
+/// from [template] when given.
+Future<void> openCreateResource(BuildContext context, {ResourceType? kind, String? namespace, ResourceTemplate? template}) =>
+    Navigator.of(context).push(_route(ResourceEditorScreen(kind: kind, namespace: namespace, template: template)));
 
 /// Full-window and instant, like switching to a native editor window.
 PageRoute<void> _route(Widget child) => PageRouteBuilder<void>(
@@ -55,9 +56,13 @@ class ResourceEditorScreen extends StatefulWidget {
   /// Create mode: the kind whose template to start from, and the namespace.
   final ResourceType? kind;
   final String? namespace;
+
+  /// Create mode: the text to start from instead of [kind]'s template.
+  final ResourceTemplate? template;
+
   /// Edit the object's `status` subresource: only `.status` is saved.
   final bool statusMode;
-  const ResourceEditorScreen({super.key, this.target, this.kind, this.namespace, this.statusMode = false});
+  const ResourceEditorScreen({super.key, this.target, this.kind, this.namespace, this.template, this.statusMode = false});
 
   @override
   State<ResourceEditorScreen> createState() => _ResourceEditorScreenState();
@@ -125,7 +130,7 @@ class _ResourceEditorScreenState extends State<ResourceEditorScreen> with Single
     final app = context.read<AppState>();
     _namespace = widget.namespace ?? app.namespace ?? app.namespaceScope.namespaces.firstOrNull ?? (app.namespaces.contains('default') || app.namespaces.isEmpty ? 'default' : app.namespaces.first);
     if (_creating) {
-      _setTemplate(templateFor(widget.kind));
+      _setTemplate(widget.template ?? templateFor(widget.kind));
       _loadPluginTemplates();
     } else {
       _load();

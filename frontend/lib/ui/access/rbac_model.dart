@@ -1,11 +1,12 @@
-/// Pure helpers for the Access workspace: a small YAML emitter for previews,
-/// editable rule models, role templates and binding construction.
+/// Pure helpers for the Access workspace: editable rule models, role
+/// templates and binding construction.
 library;
 
 import '../../api/known_apis.dart';
 import '../../api/models.dart';
 import '../../util/k8s.dart';
 import 'access_api.dart';
+export '../../util/yaml_emit.dart' show toYaml;
 
 /// The verbs offered as toggles, in matrix order.
 const standardVerbs = ['get', 'list', 'watch', 'create', 'update', 'patch', 'delete', 'deletecollection'];
@@ -28,67 +29,6 @@ String verbAbbrev(String v) => switch (v) {
       'impersonate' => 'imp',
       _ => v.length > 4 ? v.substring(0, 4) : v,
     };
-
-// ---------------------------------------------------------------------------
-// YAML
-// ---------------------------------------------------------------------------
-
-final _plain = RegExp(r'^[A-Za-z0-9_][A-Za-z0-9_./@-]*$');
-const _reserved = {'true', 'false', 'yes', 'no', 'on', 'off', 'null', 'y', 'n', '~'};
-
-String _scalar(Object? v) {
-  if (v == null) return 'null';
-  if (v is bool || v is num) return '$v';
-  final s = '$v';
-  if (_plain.hasMatch(s) && !_reserved.contains(s.toLowerCase()) && num.tryParse(s) == null) return s;
-  return '"${s.replaceAll(r'\', r'\\').replaceAll('"', r'\"')}"';
-}
-
-/// Block-style YAML for JSON-like maps/lists (for previews; the backend
-/// receives JSON).
-String toYaml(Object? v, [int indent = 0]) {
-  final b = StringBuffer();
-  _emit(b, v, indent);
-  return b.toString();
-}
-
-void _emit(StringBuffer b, Object? v, int indent) {
-  final pad = ' ' * indent;
-  if (v is Map) {
-    if (v.isEmpty) {
-      b.write('$pad{}\n');
-      return;
-    }
-    for (final e in v.entries) {
-      final val = e.value;
-      if (val is Map && val.isNotEmpty) {
-        b.write('$pad${e.key}:\n');
-        _emit(b, val, indent + 2);
-      } else if (val is List && val.isNotEmpty) {
-        b.write('$pad${e.key}:\n');
-        _emit(b, val, indent);
-      } else {
-        b.write('$pad${e.key}: ${val is Map ? '{}' : val is List ? '[]' : _scalar(val)}\n');
-      }
-    }
-  } else if (v is List) {
-    for (final item in v) {
-      if (item is Map && item.isNotEmpty) {
-        final inner = StringBuffer();
-        _emit(inner, item, indent + 2);
-        final text = inner.toString();
-        b.write('$pad- ${text.substring(indent + 2)}');
-      } else if (item is List && item.isNotEmpty) {
-        b.write('$pad-\n');
-        _emit(b, item, indent + 2);
-      } else {
-        b.write('$pad- ${_scalar(item)}\n');
-      }
-    }
-  } else {
-    b.write('$pad${_scalar(v)}\n');
-  }
-}
 
 // ---------------------------------------------------------------------------
 // Editable rules
