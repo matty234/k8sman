@@ -25,7 +25,7 @@ import '../util/node_os.dart';
 import 'cluster_error_view.dart';
 import 'column_editor.dart';
 import 'overview/overview_summary.dart' show OverviewSummary;
-import 'resource_nav.dart' show showKindMenu;
+import 'resource_nav.dart' show kindLabel, showKindMenu;
 import '../actions/actions.dart' show ResourceAction;
 import '../panels/registry.dart';
 import '../plugins/plugin_host.dart' show pluginHost;
@@ -941,17 +941,23 @@ class _Toolbar extends StatelessWidget {
               final tight = box.maxWidth < 520;
               final nsWidth = (box.maxWidth * 0.2).clamp(tight ? 84.0 : 110.0, 190.0);
               final filterWidth = (box.maxWidth * 0.26).clamp(tight ? 76.0 : 104.0, 240.0);
+              // New… and Columns: secondary to the filter, so hint-coloured
+              // and one size. (Save View is ⌘S and on the title's menu.)
+              final quiet = IconButton.styleFrom(foregroundColor: theme.hintColor, iconSize: 17);
               return Row(
                 children: [
                   const NavButtons(), const SizedBox(width: 8),
                   Expanded(
-                    // Right-click the title: pin this kind to the sidebar.
+                    // Right-click the title: save the table as a view (⌘S),
+                    // pin this kind to the sidebar.
                     // Squeezed below its icon and a few letters (an inspector
                     // beside a small window), it gives way to the controls.
                     child: LayoutBuilder(builder: (context, title) => title.maxWidth < 72 ? const SizedBox.shrink() : GestureDetector(
                       key: const ValueKey('table-title'),
                       behavior: HitTestBehavior.translucent,
-                      onSecondaryTapUp: (d) => showKindMenu(context, d.globalPosition, t),
+                      onSecondaryTapUp: (d) => showKindMenu(context, d.globalPosition, t, first: [
+                        (session != null ? 'Save as New View…' : 'Save View…', () => showSaveViewDialog(context, controller)),
+                      ]),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.baseline,
                         textBaseline: TextBaseline.alphabetic,
@@ -964,8 +970,9 @@ class _Toolbar extends StatelessWidget {
                           ] else if (t.custom) ...[GroupIcon(group: t.group, size: 18), const SizedBox(width: 8)],
                           Flexible(
                             child: Tooltip(
-                              message: session == null ? '' : 'Saved view · ${t.kind} · ${viewContextLabel(session.view)}',
-                              child: Text(session?.view.name ?? (home != null ? pageFor(home)?.label ?? t.kind : t.kind),
+                              message: session == null ? '${t.kind} · ${t.apiVersion}' : 'Saved view · ${t.kind} · ${t.apiVersion} · ${viewContextLabel(session.view)}',
+                              waitDuration: const Duration(milliseconds: 600),
+                              child: Text(session?.view.name ?? (home != null ? pageFor(home)?.label ?? kindLabel(t) : kindLabel(t)),
                                   key: const ValueKey('table-title-text'), overflow: TextOverflow.ellipsis, maxLines: 1, style: theme.textTheme.titleLarge),
                             ),
                           ),
@@ -1004,19 +1011,14 @@ class _Toolbar extends StatelessWidget {
                               ),
                             ),
                           ],
-                          const SizedBox(width: 8),
+                          // A view names its kind (the apiVersion is in the title's tooltip).
                           if (session != null) ...[
-                            Flexible(child: Text(t.kind, maxLines: 1, overflow: TextOverflow.clip, softWrap: false, style: theme.textTheme.labelSmall?.copyWith(color: colors.faint, fontWeight: FontWeight.w400))),
-                            const SizedBox(width: 6),
-                          ],
-                          Flexible(
-                            child: Text(
-                              t.apiVersion,
-                              overflow: TextOverflow.ellipsis,
-                              maxLines: 1,
-                              style: theme.textTheme.labelSmall?.copyWith(color: colors.faint, fontWeight: FontWeight.w400),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(kindLabel(t),
+                                  maxLines: 1, overflow: TextOverflow.clip, softWrap: false, style: theme.textTheme.labelSmall?.copyWith(color: colors.faint, fontWeight: FontWeight.w400)),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     )),
@@ -1061,6 +1063,7 @@ class _Toolbar extends StatelessWidget {
                     IconButton(
                       key: const ValueKey('table-create'),
                       tooltip: 'New ${t.kind}…',
+                      style: quiet,
                       icon: const Icon(Icons.add),
                       onPressed: () => openCreateResource(context, kind: t, namespace: app.namespace),
                     ),
@@ -1068,6 +1071,7 @@ class _Toolbar extends StatelessWidget {
                     tooltip: session != null
                         ? 'Customise this view\'s columns'
                         : (controller.isDefaultColumns ? 'Customise columns' : 'Customise columns (customised)'),
+                    style: quiet,
                     icon: Badge(isLabelVisible: !controller.isDefaultColumns, smallSize: 6, child: const Icon(Icons.view_column_outlined)),
                     onPressed: () async {
                       if (session != null) {
@@ -1080,14 +1084,6 @@ class _Toolbar extends StatelessWidget {
                       if (changed == true) app.columnsChanged();
                     },
                   ),
-                  // Narrow toolbars drop it (⌘K → Save Current Table as View).
-                  if (box.maxWidth >= 480)
-                    IconButton(
-                      key: const ValueKey('table-save-view'),
-                      tooltip: session != null ? 'Save as new view…' : 'Save view…',
-                      icon: const Icon(Icons.bookmark_add_outlined),
-                      onPressed: () => showSaveViewDialog(context, controller),
-                    ),
                 ],
               );
             },

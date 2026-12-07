@@ -354,7 +354,8 @@ Future<void> showSidebarMenu(BuildContext context, Offset globalPosition, List<(
 /// Right-click menu for a resource kind (in the kinds list or the table
 /// header): pin or unpin it, and with a namespace chosen, pin it scoped to
 /// that namespace too.
-Future<void> showKindMenu(BuildContext context, Offset globalPosition, ResourceType type) {
+/// [first]: items above the usual ones (the table title's Save View…).
+Future<void> showKindMenu(BuildContext context, Offset globalPosition, ResourceType type, {List<(String, VoidCallback)> first = const []}) {
   final app = context.read<AppState>();
   final pin = SidebarPin(group: type.group, kind: type.kind);
   final scope = type.namespaced ? app.namespaceScope : NamespaceScope.all;
@@ -362,6 +363,8 @@ Future<void> showKindMenu(BuildContext context, Offset globalPosition, ResourceT
   final nsPin = scope.isAll ? null : SidebarPin(group: type.group, kind: type.kind, namespaces: scope.namespaces);
   void toggle(SidebarPin p) => app.setSidebar(app.sidebar.isPinned(p) ? app.sidebar.unpin(p) : app.sidebar.pin(p));
   return showSidebarMenu(context, globalPosition, [
+    ...first,
+    if (first.isNotEmpty) null,
     (app.sidebar.isPinned(pin) ? 'Unpin from Sidebar' : 'Pin to Sidebar', () => toggle(pin)),
     if (nsPin != null) (app.sidebar.isPinned(nsPin) ? 'Unpin “${type.kind} in $ns”' : 'Pin to Sidebar in “$ns”', () => toggle(nsPin)),
     null,
