@@ -39,8 +39,12 @@ class TableController extends ChangeNotifier {
   /// of [prefs] (so a view never overwrites the kind's remembered state).
   final ViewSession? session;
 
-  TableController({required this.api, required this.type, String? namespace, NamespaceScope? scope, this.prefs, this.session})
+  /// Objects with problems, for the filter's `is:problem`.
+  final ProblemSource? problems;
+
+  TableController({required this.api, required this.type, String? namespace, NamespaceScope? scope, this.prefs, this.session, this.problems})
       : scope = scope ?? NamespaceScope.single(namespace) {
+    problems?.addListener(_problemsChanged);
     final s = session;
     final p = prefs?.of(type.gk);
     if (s != null) {
@@ -322,6 +326,18 @@ class TableController extends ChangeNotifier {
     }
   }
 
+  /// New problem data: re-filter when the filter asks for it.
+  void _problemsChanged() {
+    if (!filter.toLowerCase().contains('problem')) return;
+    _rowsChanged();
+    _pruneSelection();
+    notifyListeners();
+  }
+
+  /// `is:problem`: flagged by [problems], or (Pods) shown as unhealthy.
+  bool isProblem(TableRowData row) =>
+      (problems?.problemKeys(type.gk).contains(problemKey(row)) ?? false) || (type.gk == '/Pod' && rowLooksUnhealthy(columns, row));
+
   /// Every row, unfiltered (for filter suggestions).
   Iterable<TableRowData> get allRows => _rows.values;
 
@@ -355,7 +371,7 @@ class TableController extends ChangeNotifier {
   List<TableRowData> _computeRows() {
     Iterable<TableRowData> r = _rows.values;
     if (filter.trim().isNotEmpty) {
-      final q = TableQuery.parse(filter, columns);
+      final q = TableQuery.parse(filter, columns, isProblem: isProblem);
       final now = DateTime.now();
       r = r.where((row) => q.matches(row, now: now));
     }
@@ -399,6 +415,7 @@ class TableController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    problems?.removeListener(_problemsChanged);
     _failureTimer?.cancel();
     _watch.stop();
     bodyFocus.dispose();

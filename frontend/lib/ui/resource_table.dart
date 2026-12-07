@@ -19,11 +19,12 @@ import 'widgets/editorial.dart' show HairlineBar;
 import '../state/app_state.dart';
 import '../state/cluster_error.dart';
 import '../state/table_controller.dart';
-import '../state/table_query.dart' show cellText, fieldKey;
+import '../state/table_query.dart' show cellText, fieldKey, notReadyOf;
 import '../util/k8s.dart';
 import '../util/node_os.dart';
 import 'cluster_error_view.dart';
 import 'column_editor.dart';
+import 'overview/overview_summary.dart' show OverviewSummary;
 import 'resource_nav.dart' show showKindMenu;
 import '../actions/actions.dart' show ResourceAction;
 import '../panels/registry.dart';
@@ -60,7 +61,13 @@ class ResourceTableView extends StatelessWidget {
     final session = app.viewSession?.view.gk == type.gk ? app.viewSession : null;
     return ChangeNotifierProvider<TableController>(
       key: ValueKey('${type.gk}|${app.namespaceScope}|${app.columnsVersion}|${app.currentContext}|${session?.view.id}|${app.viewRevision}'),
-      create: (_) => TableController(api: context.read<ApiClient>(), type: type, scope: app.namespaceScope, prefs: app.tablePrefs, session: session),
+      create: (_) => TableController(
+          api: context.read<ApiClient>(),
+          type: type,
+          scope: app.namespaceScope,
+          prefs: app.tablePrefs,
+          session: session,
+          problems: OverviewSummary.of(context.read<ApiClient>())),
       child: const _TableBody(),
     );
   }
@@ -118,6 +125,14 @@ class _TableBodyState extends State<_TableBody> {
     // "Filter by this label" from the inspector.
     final term = app.takeFilterTerm(tc.type.gk);
     if (term != null) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _addTerm(tc, term) : null);
+    // A filter set for this kind elsewhere (a sidebar problem badge, the
+    // Overview) while its table is already showing: take it.
+    final remembered = app.tablePrefs.of(tc.type.gk).filter;
+    if (tc.session == null && remembered != tc.filter.trim()) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && app.tablePrefs.of(tc.type.gk).filter != tc.filter.trim()) tc.setFilter(app.tablePrefs.of(tc.type.gk).filter);
+      });
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1337,7 +1352,7 @@ class _Row extends StatelessWidget {
                       value: i < row.cells.length ? row.cells[i] : null,
                       column: columns[i],
                       emphasise: i == 0,
-                      notReady: columns[i].type == 'status' ? _notReady(columns, row) : null,
+                      notReady: columns[i].type == 'status' ? notReadyOf(columns, row) : null,
                       pending: row.pending.contains(i),
                     ),
                   ),
@@ -1483,15 +1498,6 @@ class _SelectionBar extends StatelessWidget {
 /// Renders one cell according to its column's type hint.
 /// "x/y" from the row's Ready column when fewer than all are ready (pods:
 /// containers), else null. Lets a Running status show amber, like k9s.
-(int, int)? _notReady(List<ColumnDef> columns, TableRowData row) {
-  final i = columns.indexWhere((c) => c.name == 'Ready');
-  if (i < 0 || i >= row.cells.length) return null;
-  final m = RegExp(r'^(\d+)/(\d+)$').firstMatch('${row.cells[i]}');
-  if (m == null) return null;
-  final ready = int.parse(m[1]!), total = int.parse(m[2]!);
-  return ready < total ? (ready, total) : null;
-}
-
 class TableCellView extends StatelessWidget {
   final dynamic value;
   final ColumnDef column;

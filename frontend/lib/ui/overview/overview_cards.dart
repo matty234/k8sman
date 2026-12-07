@@ -13,6 +13,7 @@ import '../../metrics/quantity.dart' show formatPercent;
 import '../../metrics/widgets.dart' show meterColor, percentColor;
 import '../../prometheus/prom_api.dart' show PromApi;
 import '../../state/app_state.dart';
+import '../../state/table_query.dart' show problemFilter;
 import '../../util/k8s.dart';
 import '../../util/text.dart';
 import '../theme.dart';
@@ -228,7 +229,8 @@ class StatBlocks extends StatelessWidget {
       if (total == 0) return;
       final g = data.count(type, good);
       final bad = g < total;
-      final t = bad && badFilter != null ? OverviewTarget.table(target.group, target.kind, badFilter) : target;
+      // A shortfall opens the ones that aren't (a page target stays as is).
+      final t = bad && target.page == null ? OverviewTarget.table(target.group, target.kind, badFilter ?? problemFilter) : target;
       out.add(_Stat(label, g, total, bad: bad, target: t));
     }
 
@@ -237,7 +239,7 @@ class StatBlocks extends StatelessWidget {
       final completed = data.count('pods', 'completed');
       final ready = data.count('pods', 'ready');
       out.add(_Stat('pods ready', ready, pods - completed,
-          note: completed > 0 ? '+$completed completed' : null, bad: ready < pods - completed, target: const OverviewTarget.table('', 'Pod')));
+          note: completed > 0 ? '+$completed completed' : null, bad: ready < pods - completed, target: OverviewTarget.table('', 'Pod', ready < pods - completed ? problemFilter : null)));
     }
     add('deployments', 'deployments', 'healthy', 'deployments', const OverviewTarget.table('apps', 'Deployment'));
     add('statefulSets', 'statefulsets', 'healthy', 'statefulsets', const OverviewTarget.table('apps', 'StatefulSet'));

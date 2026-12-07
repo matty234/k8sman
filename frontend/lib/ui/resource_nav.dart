@@ -12,6 +12,7 @@ import '../plugins/plugin_host.dart';
 import '../state/app_state.dart';
 import '../state/poller.dart';
 import '../state/startup_gate.dart';
+import '../state/table_query.dart' show problemFilter;
 import '../util/k8s.dart' show Severity;
 import 'context_badge.dart';
 import 'keys.dart' show shortcutLabel;
@@ -517,6 +518,21 @@ class _ResourceNavState extends State<ResourceNav> with PollingState {
               return w == null ? null : KindProblems(count: count, severity: w.severity, labels: labels.toList());
             }
 
+            // The kind in [types] with the worst problems (most of them among equals).
+            ResourceType? worstKindIn(Iterable<ResourceType> types) {
+              ResourceType? best;
+              KindProblems? bp;
+              for (final t in types) {
+                final p = problems[t.gk];
+                if (p == null) continue;
+                if (bp == null || p.severity.index < bp.severity.index || (p.severity == bp.severity && p.count > bp.count)) {
+                  best = t;
+                  bp = p;
+                }
+              }
+              return best;
+            }
+
             final selected = app.view == MainView.resources ? app.selectedType : null;
             // A section's row, then its kinds while it's open. [indent]: the
             // row's; its kinds are text only, lined up under its label.
@@ -533,6 +549,7 @@ class _ResourceNavState extends State<ResourceNav> with PollingState {
                   collapsed: collapsed,
                   holdsSelection: here,
                   problems: collapsed ? worstIn(kinds) : null,
+                  onProblems: () => openProblems(context, worstKindIn(kinds)),
                   onTap: () => _toggle(title, currentlyCollapsed: collapsed),
                 ),
                 if (!collapsed)
@@ -605,6 +622,7 @@ class _ResourceNavState extends State<ResourceNav> with PollingState {
                             collapsed: customCollapsed,
                             holdsSelection: customHere,
                             problems: customCollapsed ? worstIn(customKinds) : null,
+                            onProblems: () => openProblems(context, worstKindIn(customKinds)),
                             onTap: () => _toggle('Custom Resources', currentlyCollapsed: customCollapsed),
                           ),
                           if (!customCollapsed)
@@ -720,8 +738,18 @@ class _SectionRow extends StatelessWidget {
   final KindProblems? problems;
   final double indent;
   final VoidCallback onTap;
+
+  /// The badge was clicked: open the worst kind's problems.
+  final VoidCallback? onProblems;
   const _SectionRow(
-      {required this.title, required this.leading, required this.collapsed, required this.holdsSelection, required this.onTap, this.problems, this.indent = 10});
+      {required this.title,
+      required this.leading,
+      required this.collapsed,
+      required this.holdsSelection,
+      required this.onTap,
+      this.problems,
+      this.onProblems,
+      this.indent = 10});
 
   @override
   Widget build(BuildContext context) {
@@ -739,8 +767,8 @@ class _SectionRow extends StatelessWidget {
           ? null
           : Tooltip(
               waitDuration: const Duration(milliseconds: 600),
-              message: '${p.count} with problems inside (all namespaces)',
-              child: _ProblemBadge(key: ValueKey('nav-group-problem-$title'), problems: p),
+              message: '${p.count} with problems inside (all namespaces) · click to show them',
+              child: _ProblemBadge(key: ValueKey('nav-group-problem-$title'), problems: p, onTap: onProblems),
             ),
       hoverTrailing: Icon(collapsed ? Icons.chevron_right : Icons.expand_more, size: 14, color: theme.hintColor),
       onTap: onTap,
@@ -856,7 +884,7 @@ class _NavItem extends StatelessWidget {
       label: kindLabel(type),
       indent: indent,
       selected: selected,
-      trailing: p == null ? null : _ProblemBadge(problems: p),
+      trailing: p == null ? null : _ProblemBadge(key: ValueKey('nav-kind-problem-${type.gk}'), problems: p, onTap: () => openProblems(context, type)),
       onTap: () => context.read<AppState>().selectType(type),
       onSecondaryTap: (pos) => showKindMenu(context, pos, type),
     );
@@ -864,22 +892,30 @@ class _NavItem extends StatelessWidget {
       waitDuration: const Duration(milliseconds: 900),
       message: [
         '${type.kind} · ${type.apiVersion}${type.namespaced ? '' : ' · cluster-scoped'}',
-        if (p != null) '${p.count} with problems in all namespaces${p.labels.isEmpty ? '' : ': ${p.labels.join(', ')}'}',
+        if (p != null) '${p.count} with problems in all namespaces${p.labels.isEmpty ? '' : ': ${p.labels.join(', ')}'} · click the count to show them',
       ].join('\n'),
       child: item,
     );
   }
 }
 
+/// Opens [type]'s table at all namespaces, filtered to its problems.
+void openProblems(BuildContext context, ResourceType? type) {
+  if (type == null) return;
+  context.read<AppState>().openTable(type.group, type.kind, scope: NamespaceScope.all, filter: problemFilter);
+}
+
 /// A kind row's problem count: a dot and a number in the severity colour.
+/// Clicking it ([onTap]) opens those problems.
 class _ProblemBadge extends StatelessWidget {
   final KindProblems problems;
-  const _ProblemBadge({super.key, required this.problems});
+  final VoidCallback? onTap;
+  const _ProblemBadge({super.key, required this.problems, this.onTap});
 
   @override
   Widget build(BuildContext context) {
     final c = severityColor(context, problems.severity.badge);
-    return Padding(
+    final badge = Padding(
       padding: const EdgeInsets.only(left: 6),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         Container(width: 6, height: 6, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
@@ -890,6 +926,9 @@ class _ProblemBadge extends StatelessWidget {
         ),
       ]),
     );
+    if (onTap == null) return badge;
+    // Its own tap target, ahead of the row's.
+    return GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: badge);
   }
 }
 

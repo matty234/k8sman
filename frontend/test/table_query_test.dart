@@ -84,6 +84,20 @@ void main() {
     List<String> usedMatching(String s) => [for (final r in pvcs) if (TableQuery.parse(s, used).matches(r, now: now)) r.name];
     expect(usedMatching('used>80'), ['b']);
     expect(usedMatching('used<20G'), ['a']);
+
+    // is:problem: what the caller flags (the overview's problem set, unhealthy
+    // pod rows); negated like any term; nothing without a source.
+    List<String> problems(String q) =>
+        [for (final r in rows) if (TableQuery.parse(q, cols, isProblem: (r) => r.name == 'bad' || r.namespace == 'batch').matches(r, now: now)) r.name];
+    expect(problems('is:problem'), ['job', 'bad']);
+    expect(problems('!is:problem'), ['api', 'web']);
+    expect(problems('is:problem restarts>0'), ['bad']);
+    expect(matching('is:problem'), isEmpty);
+    expect(filterSuggestions('is', cols, rows).map((s) => s.result), ['is:problem ']);
+    const statusCols = [ColumnDef(name: 'Ready', query: '.r'), ColumnDef(name: 'Status', query: '.s', type: 'status')];
+    TableRowData pod(String ready, String status) => TableRowData(uid: status, name: status, resourceVersion: '1', cells: [ready, status]);
+    expect([for (final p in [pod('1/1', 'Running'), pod('0/1', 'Running'), pod('0/1', 'CrashLoopBackOff'), pod('0/1', 'Completed')]) if (rowLooksUnhealthy(statusCols, p)) p.cells[1]],
+        ['Running', 'CrashLoopBackOff'], reason: 'the rows the table colours: not-ready Running and bad statuses');
   });
 
   test('suggestions: fields first, then values seen in the column', () {
