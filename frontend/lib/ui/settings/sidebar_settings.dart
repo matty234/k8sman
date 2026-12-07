@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../api/models.dart';
+import '../../modules/module.dart' show NavGroup;
 import '../../modules/modules.dart' show kindHomes, pageEnabled, pageFor;
 import '../../state/app_state.dart';
-import '../resource_nav.dart' show kindIconWidget, sectionTitles;
+import '../resource_nav.dart' show NavTier, kindIconWidget, navSectionIcon, navTiers;
 import '../theme.dart';
 import '../widgets/searchable_picker.dart';
 import 'settings_widgets.dart';
@@ -25,7 +26,7 @@ List<SettingItem> sidebarSettings() => [
       SettingItem.row(
         key: const ValueKey('settings-sidebar-sections'),
         label: 'Kinds list order',
-        description: 'Drag the sections of the kinds list into any order. Custom Resources and Other always come last.',
+        description: 'Drag the sections of the kinds list into any order within their group. Other and Custom Resources always come last.',
         keywords: const ['sections', 'order', 'reorder', 'integrations', 'kinds', 'groups', 'sort'],
         trailing: (context) => TextButton(
           onPressed: context.select<AppState, bool>((a) => a.sidebar.sectionOrder.isEmpty) ? null : () => context.read<AppState>().setSidebar(context.read<AppState>().sidebar.withSectionOrder(const [])),
@@ -35,7 +36,9 @@ List<SettingItem> sidebarSettings() => [
       ),
     ];
 
-/// The kinds list's sections as a draggable list (same look as the pages).
+/// The kinds list's sections as two draggable lists, one per sidebar group
+/// (same look as the pages). Sections stay in their group; the saved order
+/// is the two lists one after the other.
 class SectionOrderEditor extends StatelessWidget {
   const SectionOrderEditor({super.key});
 
@@ -44,40 +47,62 @@ class SectionOrderEditor extends StatelessWidget {
     final app = context.watch<AppState>();
     final theme = Theme.of(context);
     final colors = AppColors.of(context);
-    final titles = sectionTitles(app);
-    return Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        border: Border.all(color: colors.separator),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: ReorderableListView.builder(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        buildDefaultDragHandles: false,
-        itemCount: titles.length,
-        onReorderItem: (a, b) => app.setSidebar(app.sidebar.withSectionOrder(titles..insert(b, titles.removeAt(a)))),
-        itemBuilder: (context, i) => SizedBox(
-          key: ValueKey('section-${titles[i]}'),
-          height: SidebarLayoutEditor._rowHeight,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Row(children: [
-              ReorderableDragStartListener(
-                index: i,
-                child: MouseRegion(
-                  cursor: SystemMouseCursors.grab,
-                  child: SizedBox(width: 22, height: SidebarLayoutEditor._rowHeight, child: Icon(Icons.drag_indicator, size: 16, color: colors.faint)),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(child: Text(titles[i], maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium)),
-            ]),
+    final tiers = navTiers(app);
+    void save(NavTier changed, List<NavGroup> list) => app.setSidebar(app.sidebar.withSectionOrder([
+          for (final t in NavTier.values)
+            for (final g in t == changed ? list : tiers[t]!) g.title,
+        ]));
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      for (final t in NavTier.values)
+        if (tiers[t]!.isNotEmpty) ...[
+          Padding(
+            padding: EdgeInsets.fromLTRB(2, t == NavTier.values.first ? 0 : 10, 2, 4),
+            child: Text(t.label, style: theme.textTheme.labelSmall?.copyWith(color: colors.faint, fontSize: 11, fontWeight: FontWeight.w600)),
           ),
-        ),
-      ),
-    );
+          Container(
+            key: ValueKey('section-order-${t.name}'),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surface,
+              border: Border.all(color: colors.separator),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: ReorderableListView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              buildDefaultDragHandles: false,
+              itemCount: tiers[t]!.length,
+              onReorderItem: (a, b) {
+                final list = [...tiers[t]!];
+                save(t, list..insert(b, list.removeAt(a)));
+              },
+              itemBuilder: (context, i) {
+                final g = tiers[t]![i];
+                return SizedBox(
+                  key: ValueKey('section-${g.title}'),
+                  height: SidebarLayoutEditor._rowHeight,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Row(children: [
+                      ReorderableDragStartListener(
+                        index: i,
+                        child: MouseRegion(
+                          cursor: SystemMouseCursors.grab,
+                          child: SizedBox(width: 22, height: SidebarLayoutEditor._rowHeight, child: Icon(Icons.drag_indicator, size: 16, color: colors.faint)),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(width: 15, child: Center(child: navSectionIcon(g, tier: t, color: theme.hintColor))),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(g.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium)),
+                    ]),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+    ]);
   }
 }
 

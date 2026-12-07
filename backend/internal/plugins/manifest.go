@@ -67,6 +67,10 @@ type Nav struct {
 	After string `yaml:"after" json:"after,omitempty"`
 	// Kinds in display order; default: the plugin's kinds in file order.
 	Kinds []string `yaml:"kinds" json:"kinds"`
+	// Icon is the section's sidebar glyph: a name from the icon list
+	// (default: the plugin's icon.png, else its first kind's API group
+	// logo). Since 0.2.27.
+	Icon string `yaml:"icon" json:"icon,omitempty"`
 }
 
 // Kind is what a plugin adds to one kind.
@@ -841,6 +845,9 @@ func (m *Manifest) validate(d *decoder, doc *yaml.Node) {
 			if !kindKeyRe.MatchString(k) {
 				d.errAt(n, "nav.kinds: %q is not a kind key", k)
 			}
+		}
+		if m.Nav.Icon != "" && !IconAllowed(m.Nav.Icon) {
+			d.errAt(resolve(field(n, "icon")), "nav.icon: unknown icon %q (use a name from the icon list)", m.Nav.Icon)
 		}
 	}
 }

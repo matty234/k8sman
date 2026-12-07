@@ -42,6 +42,7 @@ permissions:
 # without DRA.
 nav:
   title: Dynamic Resources
+  icon: memory
   kinds:
     - resource.k8s.io/ResourceClaim
     - resource.k8s.io/ResourceClaimTemplate

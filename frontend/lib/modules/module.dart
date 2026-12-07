@@ -20,7 +20,20 @@ class NavGroup {
 
   /// Kinds in display order, as `group/Kind`.
   final List<String> kinds;
-  const NavGroup(this.title, this.kinds);
+
+  /// The section's glyph (monochrome).
+  final IconData? icon;
+
+  /// An API group whose project logo is the section's glyph (when [icon]
+  /// is null).
+  final String? logoGroup;
+
+  /// The plugin the section comes from, if any.
+  final String? pluginId;
+
+  /// A core section of built-in kinds (listed under Kubernetes).
+  final bool builtin;
+  const NavGroup(this.title, this.kinds, {this.icon, this.logoGroup, this.pluginId, this.builtin = false});
 }
 
 /// Where a module stands on the current cluster, from [AppModule.detect].
