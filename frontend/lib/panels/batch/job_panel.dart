@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import '../../ui/security/security_tab.dart' show SecurityInsight, securityTab;
 
@@ -15,6 +17,9 @@ import '../workloads/widgets/pod_template.dart';
 import 'batch_common.dart';
 import '../../util/json.dart';
 import '../../ui/widgets/atoms.dart';
+import '../../ui/editor/resource_editor_screen.dart' show openCreateResource;
+import '../../ui/editor/resource_templates.dart' show ResourceTemplate;
+import '../../util/yaml_emit.dart';
 
 
 class JobPanel extends ResourcePanel {
@@ -33,7 +38,10 @@ class JobPanel extends ResourcePanel {
   bool get ownerInHeader => true;
 
   @override
-  List<ResourceAction> actions(PanelContext ctx) => [workloadLogsAction(ctx)];
+  List<ResourceAction> actions(PanelContext ctx) => [
+        workloadLogsAction(ctx),
+        if (!ctx.app.readOnly && ctx.type.can('create')) recreateJobAction(ctx),
+      ];
 
   @override
   List<Widget> buildSections(BuildContext context, PanelContext ctx) {
@@ -98,6 +106,79 @@ class JobPanel extends ResourcePanel {
       )),
     ];
   }
+}
+
+/// Opens the create editor on a copy of the job under a new name, to run it
+/// again after review.
+ResourceAction recreateJobAction(PanelContext ctx) => ResourceAction(
+      id: 'recreate-job',
+      label: 'Recreate',
+      icon: Icons.replay,
+      tooltip: 'Open a copy of this job under a new name in the editor, to review and create',
+      run: (context) {
+        final suffix = String.fromCharCodes([for (var i = 0; i < 5; i++) 'bcdfghjklmnpqrstvwxz2456789'.codeUnitAt(Random().nextInt(27))]);
+        final manifest = recreatedJob(ctx.object, suffix: suffix);
+        return openCreateResource(context,
+            kind: ctx.type,
+            namespace: ctx.namespace,
+            template: ResourceTemplate(
+              label: 'Copy of ${ctx.name}',
+              icon: Icons.replay,
+              group: 'batch',
+              kind: 'Job',
+              description: 'Job ${ctx.name} under a new name',
+              build: (ns) => toYaml({...manifest, 'metadata': {...asMap(manifest['metadata']), 'namespace': ns}}),
+            ));
+      },
+    );
+
+/// Labels the job controller adds to a job and its pod template, tied to the
+/// original job's name and uid.
+const _jobControllerLabels = {'controller-uid', 'batch.kubernetes.io/controller-uid', 'job-name', 'batch.kubernetes.io/job-name'};
+
+/// [job] as a manifest for a new Job: named `<name>-rerun-<suffix>`, without
+/// status, server-set metadata, owner, generated selector or controller
+/// labels.
+Json recreatedJob(Json job, {required String suffix}) {
+  final meta = asMap(job['metadata']);
+  final spec = Map<String, dynamic>.of(asMap(job['spec']));
+  final base = '${meta['name'] ?? 'job'}'.replaceFirst(RegExp(r'-rerun-[a-z0-9]{5}$'), '');
+  final tail = '-rerun-$suffix';
+  // A Job's name ends up in a pod label, so 63 characters at most.
+  final name = '${base.length + tail.length > 63 ? base.substring(0, 63 - tail.length).replaceFirst(RegExp(r'[-.]+$'), '') : base}$tail';
+
+  Json? labels(Object? l) {
+    final m = {for (final e in asMap(l).entries) if (!_jobControllerLabels.contains(e.key)) e.key: e.value};
+    return m.isEmpty ? null : m;
+  }
+
+  final annotations = {
+    for (final e in asMap(meta['annotations']).entries)
+      if (e.key != 'kubectl.kubernetes.io/last-applied-configuration' && e.key != 'batch.kubernetes.io/job-tracking') e.key: e.value,
+  };
+  if (spec['manualSelector'] != true) spec.remove('selector');
+  final template = Map<String, dynamic>.of(asMap(spec['template']));
+  final tmeta = Map<String, dynamic>.of(asMap(template['metadata']))..remove('creationTimestamp');
+  final tlabels = labels(tmeta['labels']);
+  tlabels == null ? tmeta.remove('labels') : tmeta['labels'] = tlabels;
+  if (tmeta.isEmpty) {
+    template.remove('metadata');
+  } else {
+    template['metadata'] = tmeta;
+  }
+  spec['template'] = template;
+
+  return {
+    'apiVersion': job['apiVersion'] ?? 'batch/v1',
+    'kind': 'Job',
+    'metadata': {
+      'name': name,
+      if (meta['namespace'] != null) 'namespace': meta['namespace'],
+      'labels': ?labels(meta['labels']),
+      if (annotations.isNotEmpty) 'annotations': annotations,
+    },
+    'spec': spec,
+  };
 }
 
 /// "completions 1 · parallelism 2 · backoff 6 · TTL 1h": the settings that
