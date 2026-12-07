@@ -193,6 +193,8 @@ class _ShellState extends State<Shell> {
         // ⌘[ is outdent in the editors, so text entry keeps it.
         primaryShortcut(LogicalKeyboardKey.bracketLeft): () => textEntryFocused ? null : app.navBack(),
         primaryShortcut(LogicalKeyboardKey.bracketRight): () => textEntryFocused ? null : app.navForward(),
+        // ⌃⌘` (Ctrl+Alt+` elsewhere): back to the previous context.
+        SingleActivator(LogicalKeyboardKey.backquote, control: true, meta: !useCtrlShortcuts, alt: useCtrlShortcuts): () => textEntryFocused ? null : app.switchToLastContext(),
         for (final a in commandPaletteShortcuts) a: _palette,
       },
       child: Focus(

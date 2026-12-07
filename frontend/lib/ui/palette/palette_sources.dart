@@ -1,3 +1,4 @@
+import '../compare/compare_screen.dart' show comparePaletteItem;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -159,6 +160,8 @@ List<PaletteItem> paletteItems(BuildContext context) {
         shortcut: shortcutLabel('S'),
         run: () => _saveTableAsView(context),
       ),
+    if (app.view == MainView.resources)
+      if (visibleTable(context) case final tc?) ?comparePaletteItem(context, tc),
     PaletteItem(
       group: PaletteGroup.actions,
       title: 'Import Views…',
