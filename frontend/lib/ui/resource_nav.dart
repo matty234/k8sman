@@ -103,17 +103,33 @@ Map<NavTier, List<NavGroup>> navTiers(AppState app) {
 /// group, else a plugin's icon.png, else its first kind's API group).
 Widget navSectionIcon(NavGroup g, {required NavTier tier, double size = 15, Color? color}) {
   Widget glyph(IconData i) => Icon(i, size: size, color: color);
+  Widget logo(Widget w) => quietLogo(w);
   if (g.icon != null) return glyph(g.icon!);
   if (tier == NavTier.kubernetes) return glyph(_customIcon);
-  if (g.logoGroup != null) return GroupIcon(group: g.logoGroup!, size: size, plain: true);
+  if (g.logoGroup != null) return logo(GroupIcon(group: g.logoGroup!, size: size, plain: true));
   final p = g.pluginId == null ? null : pluginHost.activePlugin(g.pluginId!);
   if (p != null && p.hasIcon) {
     final png = pluginHost.iconBytes(p.id);
-    if (png != null) return Image.memory(png, width: size, height: size);
+    if (png != null) return logo(Image.memory(png, width: size, height: size));
   }
   final group = g.kinds.isEmpty ? '' : g.kinds.first.split('/').first;
-  return group.isEmpty ? glyph(_customIcon) : GroupIcon(group: group, size: size, plain: true);
+  return group.isEmpty ? glyph(_customIcon) : logo(GroupIcon(group: group, size: size, plain: true));
 }
+
+/// A project logo toned down for a list of them: greyscale and a little
+/// faded, so a column of logos reads as quietly as the glyphs.
+Widget quietLogo(Widget logo) => Opacity(
+      opacity: 0.7,
+      child: ColorFiltered(
+        colorFilter: const ColorFilter.matrix([
+          0.2126, 0.7152, 0.0722, 0, 0, //
+          0.2126, 0.7152, 0.0722, 0, 0,
+          0.2126, 0.7152, 0.0722, 0, 0,
+          0, 0, 0, 1, 0,
+        ]),
+        child: logo,
+      ),
+    );
 
 /// Source-list glyphs for well-known kinds (others get a generic one).
 /// The nav's icon for a kind (also used by the collapsed inspector tab).
@@ -503,7 +519,7 @@ class _ResourceNavState extends State<ResourceNav> with PollingState {
 
             final selected = app.view == MainView.resources ? app.selectedType : null;
             // A section's row, then its kinds while it's open. [indent]: the
-            // row's; its kinds' icons line up under its label.
+            // row's; its kinds are text only, lined up under its label.
             List<Widget> section(String title, List<ResourceType> kinds, Widget Function(Color) leading, {double indent = 10}) {
               // Highlighted here even when a pin shows it too, so the list
               // always marks (and expands to) where you are.
@@ -520,7 +536,7 @@ class _ResourceNavState extends State<ResourceNav> with PollingState {
                   onTap: () => _toggle(title, currentlyCollapsed: collapsed),
                 ),
                 if (!collapsed)
-                  for (final t in kinds) _NavItem(type: t, indent: indent + 23, problems: problems[t.gk], selected: t == selected),
+                  for (final t in kinds) _NavItem(type: t, indent: indent + 13, problems: problems[t.gk], selected: t == selected),
               ];
             }
 
@@ -592,7 +608,7 @@ class _ResourceNavState extends State<ResourceNav> with PollingState {
                             onTap: () => _toggle('Custom Resources', currentlyCollapsed: customCollapsed),
                           ),
                           if (!customCollapsed)
-                            for (final e in custom) ...section(e.key, e.value, (_) => GroupIcon(group: e.key, size: 15, plain: true), indent: 33),
+                            for (final e in custom) ...section(e.key, e.value, (_) => quietLogo(GroupIcon(group: e.key, size: 15, plain: true)), indent: 33),
                         ],
                 ],
                 [for (final g in ext) ...groups[g.title]!, ...customKinds],
@@ -826,17 +842,17 @@ class _NavItem extends StatelessWidget {
   /// Objects of this kind with problems (all namespaces), if any.
   final KindProblems? problems;
 
-  /// The row's indent: its icon lines up under its section's label (one
-  /// level further under a CRD group nested in Custom Resources).
+  /// The row's indent: its label lines up under its section's label (one
+  /// level further under a CRD group nested in Custom Resources). Text
+  /// only: the section's icon already says what the kinds are.
   final double indent;
-  const _NavItem({required this.type, required this.selected, this.indent = 33, this.problems});
+  const _NavItem({required this.type, required this.selected, this.indent = 23, this.problems});
 
   @override
   Widget build(BuildContext context) {
     final p = problems;
     final item = _SourceListItem(
       key: ValueKey('nav-kind-${type.gk}'),
-      leading: (color) => Icon(navKindIcon(type), size: 15, color: color),
       label: kindLabel(type),
       indent: indent,
       selected: selected,
