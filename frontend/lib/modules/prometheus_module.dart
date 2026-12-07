@@ -44,7 +44,7 @@ class PrometheusModule extends AppModule {
           'monitoring.coreos.com/Prometheus',
           'monitoring.coreos.com/Alertmanager',
           'monitoring.coreos.com/AlertmanagerConfig',
-        ]),
+        ], logoGroup: 'monitoring.coreos.com'),
       ];
 
   /// A Monitoring tab on Pods, Services and workloads (is it scraped, by
