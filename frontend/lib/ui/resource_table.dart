@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, mergeSort;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -165,8 +165,12 @@ class _TableBodyState extends State<_TableBody> {
                 )
               : LayoutBuilder(
                   builder: (context, box) {
-                    final widths = _stableWidths(_columnWidths(tc.columns, box.maxWidth, app.tablePrefs.of(tc.type.gk).widths, nameFit: _nameFit(rows)));
-                    final total = widths.fold<double>(0, (a, b) => a + b) + 18; // + gutters
+                    final reveal = _revealed.contains(tc.type.gk);
+                    final layout = _layoutColumns(tc.columns, box.maxWidth, app.tablePrefs.of(tc.type.gk).widths,
+                        nameFit: _nameFit(rows), sameNamespace: _sameNamespace(rows), reveal: reveal);
+                    final widths = _stableWidths(layout.widths);
+                    final dropped = layout.dropped.isEmpty ? const <String>[] : _stableDropped(layout.dropped);
+                    final total = widths.fold<double>(0, (a, b) => a + b) + 18 + (dropped.isEmpty ? 0 : _moreWidth); // + gutters
                     return Scrollbar(
                       controller: _hScroll,
                       child: SingleChildScrollView(
@@ -177,7 +181,7 @@ class _TableBodyState extends State<_TableBody> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              _header(tc, widths),
+                              _header(tc, widths, dropped, reveal),
                               const Divider(),
                               Expanded(
                                 child: rows.isEmpty
@@ -232,6 +236,31 @@ class _TableBodyState extends State<_TableBody> {
   /// The last widths, reused while equal so cached rows stay valid.
   List<double> _widths = const [];
   List<double> _stableWidths(List<double> w) => listEquals(w, _widths) ? _widths : _widths = w;
+  List<String> _dropped = const [];
+  List<String> _stableDropped(List<String> d) => listEquals(d, _dropped) ? _dropped : _dropped = d;
+
+  /// Kinds whose dropped columns were brought back with "+N" (this session).
+  static final Set<String> _revealed = {};
+
+  /// Room at the header's end for the "+N" (or "Fewer") button.
+  static const _moreWidth = 44.0;
+
+  void _toggleReveal() {
+    final gk = context.read<TableController>().type.gk;
+    setState(() => _revealed.contains(gk) ? _revealed.remove(gk) : _revealed.add(gk));
+  }
+
+  /// Every row is in one namespace (so a Namespace column says nothing).
+  /// Worked out again only when the rows change.
+  bool _sameNamespace(List<TableRowData> rows) {
+    if (identical(rows, _nsRows)) return _nsSame;
+    _nsRows = rows;
+    final first = rows.firstOrNull?.namespace;
+    return _nsSame = first != null && rows.every((r) => r.namespace == first);
+  }
+
+  List<TableRowData>? _nsRows;
+  bool _nsSame = false;
 
   /// The width the longest row name needs in the name column (text plus
   /// the cell's padding and status mark), worked out again only when the
@@ -266,17 +295,29 @@ class _TableBodyState extends State<_TableBody> {
   }
 
   _Header? _headerCache;
-  _Header _header(TableController tc, List<double> widths) {
+  _Header _header(TableController tc, List<double> widths, List<String> dropped, bool revealed) {
     final h = _headerCache;
     if (h != null &&
         identical(h.widths, widths) &&
+        identical(h.dropped, dropped) &&
+        h.revealed == revealed &&
         identical(h.columns, tc.columns) &&
         h.sortColumn == tc.sortColumn &&
         h.sortAscending == tc.sortAscending &&
         identical(h.columnErrors, tc.columnErrors)) {
       return h;
     }
-    return _headerCache = _Header(controller: tc, widths: widths, onResize: _resize, onResizeDone: _resizeDone, onFitWidth: _fitWidth, onReorder: _reorder);
+    return _headerCache = _Header(
+      controller: tc,
+      widths: widths,
+      dropped: dropped,
+      revealed: revealed,
+      onToggleDropped: _toggleReveal,
+      onResize: _resize,
+      onResizeDone: _resizeDone,
+      onFitWidth: _fitWidth,
+      onReorder: _reorder,
+    );
   }
 
   /// Dragging a header divider: the column keeps that width (for this kind,
@@ -743,6 +784,7 @@ class _TableBodyState extends State<_TableBody> {
   static double _baseWidth(ColumnDef c, int index) {
     if (index == 0 && c.query == '.metadata.name') return 280;
     if (c.query == '.metadata.namespace') return 140;
+    if (c.name == 'Ready' && c.type == 'string') return 72; // "1/1"
     switch (c.type) {
       case 'age':
       case 'until':
@@ -771,26 +813,84 @@ class _TableBodyState extends State<_TableBody> {
 
   static const _minColumnWidth = 40.0;
 
-  /// Fixed base widths (or the user's, from dragging a divider). An unsized
-  /// name column fits its longest name ([nameFit], 180–480px), so it doesn't
-  /// change width with the window; the spare space goes to the last other
-  /// free-text column (a labels column first). Opening the inspector then
-  /// narrows that column instead of sliding every column left.
-  static List<double> _columnWidths(List<ColumnDef> cols, double available, Map<String, double> sized, {double? nameFit}) {
-    final w = [for (var i = 0; i < cols.length; i++) sized[cols[i].name] ?? _baseWidth(cols[i], i)];
+  /// Columns kept when the table is narrow: the name and the health
+  /// columns. Low: detail you rarely scan for (addresses, placement,
+  /// selectors, labels); those go first. Everything else is in between.
+  static int _priority(ColumnDef c, int index) {
+    if (index == 0 || c.type == 'status' || c.type == 'age') return 2;
+    final k = fieldKey(c.name);
+    if (const {'name', 'status', 'ready', 'restarts', 'age', 'phase', 'health', 'sync'}.contains(k)) return 2;
+    if (c.type == 'labels' || _lowColumns.contains(k)) return 0;
+    return 1;
+  }
+
+  static const _lowColumns = {
+    'ip', 'pod-ip', 'ips', 'node', 'nominated-node', 'readiness-gates', 'labels', 'annotations', 'selector', 'pod-selector',
+    'node-selector', 'images', 'containers', 'cluster-ip', 'external-ip', 'internal-ip', 'ports', 'endpoints', 'uid',
+    'os-image', 'kernel-version', 'container-runtime', 'access-modes', 'reclaim-policy', 'volume-mode',
+  };
+
+  /// The columns' widths (0 for a column not shown) and the names of those
+  /// dropped to fit [available].
+  ///
+  /// A Namespace column goes when every row shares one namespace
+  /// ([sameNamespace]). When the rest don't fit, the lowest-priority
+  /// columns go, rightmost first, leaving room for the header's "+N";
+  /// [reveal] keeps them (and the table scrolls sideways as before). The
+  /// name and health columns always stay, and so does any column the user
+  /// has sized: a choice they made.
+  ///
+  /// Widths are fixed base widths (or the user's, from dragging a divider).
+  /// An unsized name column fits its longest name ([nameFit], 180–480px),
+  /// so it doesn't change width with the window; the spare space goes to
+  /// the last other free-text column (a labels column first). Opening the
+  /// inspector then narrows that column instead of sliding every column
+  /// left.
+  static ({List<double> widths, List<String> dropped}) _layoutColumns(List<ColumnDef> cols, double available, Map<String, double> sized,
+      {double? nameFit, bool sameNamespace = false, bool reveal = false}) {
+    final hidden = <int>{
+      for (var i = 1; i < cols.length; i++)
+        if (sameNamespace && cols[i].query == '.metadata.namespace' && !sized.containsKey(cols[i].name)) i,
+    };
+    final base = [for (var i = 0; i < cols.length; i++) sized[cols[i].name] ?? _baseWidth(cols[i], i)];
     final fitName = nameFit != null && cols.isNotEmpty && cols[0].query == '.metadata.name' && !sized.containsKey(cols[0].name);
-    if (fitName) w[0] = nameFit.clamp(180.0, 480.0);
-    final sum = w.fold<double>(0, (a, b) => a + b) + 24;
+    if (fitName) base[0] = nameFit.clamp(180.0, 480.0);
+    double need() => [for (var i = 0; i < cols.length; i++) if (!hidden.contains(i)) base[i]].fold<double>(0, (a, b) => a + b) + 24;
+
+    final dropped = <int>[];
+    if (need() > available) {
+      // Lowest priority first; within one, rightmost first (a stable sort).
+      final candidates = [
+        for (var i = cols.length - 1; i > 0; i--)
+          if (!hidden.contains(i) && !sized.containsKey(cols[i].name) && _priority(cols[i], i) < 2) i,
+      ];
+      mergeSort(candidates, compare: (a, b) => _priority(cols[a], a).compareTo(_priority(cols[b], b)));
+      for (final i in candidates) {
+        if (need() <= available - _moreWidth) break;
+        dropped.add(i);
+        hidden.add(i);
+      }
+    }
+    if (reveal) hidden.removeAll(dropped);
+
+    final w = [for (var i = 0; i < cols.length; i++) hidden.contains(i) ? 0.0 : base[i]];
+    final sum = w.fold<double>(0, (a, b) => a + b) + 24 + (dropped.isEmpty ? 0 : _moreWidth);
     final stretchy = [
       for (var i = fitName ? 1 : 0; i < cols.length; i++)
         // Namespaces are short and repetitive: they keep their base width
         // rather than sharing the spare space with names and images.
-        if ((cols[i].type == 'string' || cols[i].type == 'labels') && cols[i].query != '.metadata.namespace' && !sized.containsKey(cols[i].name)) i,
+        if (!hidden.contains(i) &&
+            (cols[i].type == 'string' || cols[i].type == 'labels') &&
+            cols[i].query != '.metadata.namespace' &&
+            !(i > 0 && cols[i].name == 'Ready') &&
+            !sized.containsKey(cols[i].name))
+          i,
     ];
     if (sum < available && stretchy.isNotEmpty) {
       w[stretchy.where((i) => cols[i].type == 'labels').lastOrNull ?? stretchy.last] += available - sum;
     }
-    return w;
+    dropped.sort();
+    return (widths: w, dropped: [for (final i in dropped) cols[i].name]);
   }
 }
 
@@ -1005,7 +1105,15 @@ Future<void> _updateView(BuildContext context, AppState app) async {
 
 class _Header extends StatefulWidget {
   final TableController controller;
+
+  /// Per column; 0 for one not shown.
   final List<double> widths;
+
+  /// Columns dropped to fit, and whether they're shown anyway: the "+N"
+  /// (or "Fewer") button at the end toggles [revealed].
+  final List<String> dropped;
+  final bool revealed;
+  final VoidCallback onToggleDropped;
 
   // What the header shows from the controller (the cache key in _header).
   final List<ColumnDef> columns;
@@ -1021,6 +1129,9 @@ class _Header extends StatefulWidget {
   _Header({
     required this.controller,
     required this.widths,
+    required this.dropped,
+    required this.revealed,
+    required this.onToggleDropped,
     required this.onResize,
     required this.onResizeDone,
     required this.onFitWidth,
@@ -1094,19 +1205,20 @@ class _HeaderState extends State<_Header> {
           Positioned.fill(child: _headerRow(theme, style)),
           if (from == null)
             for (final (i, x) in edges.indexed)
-              Positioned(
-                left: x - _ResizeHandle.width / 2,
-                top: 0,
-                bottom: 0,
-                width: _ResizeHandle.width,
-                child: _ResizeHandle(
-                  key: ValueKey('resize-${controller.columns[i].name}'),
-                  startWidth: () => widths[i],
-                  onResize: (w) => widget.onResize(i, w),
-                  onResizeDone: widget.onResizeDone,
-                  onReset: () => widget.onFitWidth(i),
+              if (widths[i] > 0)
+                Positioned(
+                  left: x - _ResizeHandle.width / 2,
+                  top: 0,
+                  bottom: 0,
+                  width: _ResizeHandle.width,
+                  child: _ResizeHandle(
+                    key: ValueKey('resize-${controller.columns[i].name}'),
+                    startWidth: () => widths[i],
+                    onResize: (w) => widget.onResize(i, w),
+                    onResizeDone: widget.onResizeDone,
+                    onReset: () => widget.onFitWidth(i),
+                  ),
                 ),
-              ),
           if (from != null && to != null && to != from)
             Positioned(
               left: _markerX(to) - 1,
@@ -1142,36 +1254,62 @@ class _HeaderState extends State<_Header> {
       children: [
         const SizedBox(width: _lead),
         for (var i = 0; i < _n; i++)
-          SizedBox(
-            width: widths[i],
-            // Drag a header sideways to move the column; click to sort.
-            child: GestureDetector(
-              key: ValueKey('header-${controller.columns[i].name}'),
-              dragStartBehavior: DragStartBehavior.down,
-              onHorizontalDragStart: (_) => setState(() {
-                _from = i;
-                _dx = 0;
-              }),
-              onHorizontalDragUpdate: (d) => setState(() {
-                final total = _start(_n) - _lead;
-                _dx = (_dx + d.delta.dx).clamp(_lead - _start(i), total - (_start(i) - _lead) - widths[i]);
-              }),
-              onHorizontalDragEnd: (_) => _end(),
-              onHorizontalDragCancel: () => setState(() {
-                _from = null;
-                _dx = 0;
-              }),
-              child: Opacity(
-                opacity: _from == i ? 0.25 : 1,
-                child: Hoverable(
-                  cursor: SystemMouseCursors.basic,
-                  onTap: () => controller.sortBy(i),
-                  builder: (h) => _cell(theme, style, i, hovered: h),
+          if (widths[i] > 0)
+            SizedBox(
+              width: widths[i],
+              // Drag a header sideways to move the column; click to sort.
+              child: GestureDetector(
+                key: ValueKey('header-${controller.columns[i].name}'),
+                dragStartBehavior: DragStartBehavior.down,
+                onHorizontalDragStart: (_) => setState(() {
+                  _from = i;
+                  _dx = 0;
+                }),
+                onHorizontalDragUpdate: (d) => setState(() {
+                  final total = _start(_n) - _lead;
+                  _dx = (_dx + d.delta.dx).clamp(_lead - _start(i), total - (_start(i) - _lead) - widths[i]);
+                }),
+                onHorizontalDragEnd: (_) => _end(),
+                onHorizontalDragCancel: () => setState(() {
+                  _from = null;
+                  _dx = 0;
+                }),
+                child: Opacity(
+                  opacity: _from == i ? 0.25 : 1,
+                  child: Hoverable(
+                    cursor: SystemMouseCursors.basic,
+                    onTap: () => controller.sortBy(i),
+                    builder: (h) => _cell(theme, style, i, hovered: h),
+                  ),
                 ),
               ),
             ),
-          ),
+        if (widget.dropped.isNotEmpty) _moreButton(theme, style),
       ],
+    );
+  }
+
+  /// "+3": the columns dropped to fit; click to show them (the table then
+  /// scrolls sideways), and "Fewer" to fit again.
+  Widget _moreButton(ThemeData theme, TextStyle? style) {
+    final names = widget.dropped.join(', ');
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Tooltip(
+        message: widget.revealed ? 'Hide $names to fit' : 'Show $names',
+        child: Hoverable(
+          key: const ValueKey('table-more-columns'),
+          cursor: SystemMouseCursors.basic,
+          onTap: widget.onToggleDropped,
+          builder: (h) => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Text(
+              widget.revealed ? 'Fewer' : '+${widget.dropped.length}',
+              style: style?.copyWith(color: h ? theme.colorScheme.onSurface : null, fontFeatures: const [FontFeature.tabularFigures()]),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1344,19 +1482,20 @@ class _Row extends StatelessWidget {
           child: Row(
             children: [
               for (var i = 0; i < columns.length; i++)
-                SizedBox(
-                  width: widths[i],
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: TableCellView(
-                      value: i < row.cells.length ? row.cells[i] : null,
-                      column: columns[i],
-                      emphasise: i == 0,
-                      notReady: columns[i].type == 'status' ? notReadyOf(columns, row) : null,
-                      pending: row.pending.contains(i),
+                if (widths[i] > 0)
+                  SizedBox(
+                    width: widths[i],
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: TableCellView(
+                        value: i < row.cells.length ? row.cells[i] : null,
+                        column: columns[i],
+                        emphasise: i == 0,
+                        notReady: columns[i].type == 'status' ? notReadyOf(columns, row) : null,
+                        pending: row.pending.contains(i),
+                      ),
                     ),
                   ),
-                ),
             ],
           ),
         ),
