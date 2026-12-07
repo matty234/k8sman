@@ -1,6 +1,9 @@
+import 'dart:async' show TimeoutException;
+
 import 'package:flutter/material.dart';
 
 import '../addons/addons.dart';
+import '../api/client.dart' show ApiException;
 import '../ui/theme.dart';
 import '../util/k8s.dart';
 import 'metrics_api.dart';
@@ -245,8 +248,28 @@ class MeterLegend extends StatelessWidget {
   }
 }
 
+/// [error] (from a metrics request) as one calm line, and the raw detail
+/// for a tooltip.
+({String text, String detail}) describeMetricsError(Object? error) {
+  final raw = '${error ?? ''}'.trim();
+  final detail = switch (error) {
+    ApiException(:final status, :final message) when message.trim().isEmpty => 'API $status, no detail from the server',
+    _ => raw.isEmpty ? 'No detail' : raw,
+  };
+  final text = switch (error) {
+    MetricsUnavailable(state: MetricsState.notInstalled) => 'metrics-server not installed',
+    MetricsUnavailable(state: MetricsState.notReady) => 'Metrics not available yet',
+    ApiException(status: 401 || 403) => 'No permission to read metrics',
+    ApiException(status: 404) => 'No metrics for this object',
+    ApiException(status: 502 || 503 || 504) || TimeoutException() => 'Metrics not available yet',
+    _ => 'Metrics unavailable',
+  };
+  return (text: text, detail: detail);
+}
+
 /// A subtle one-line note for when resource metrics can't be shown, with an
-/// install link when metrics-server is missing.
+/// install link when metrics-server is missing. The raw error is in the
+/// tooltip.
 class MetricsUnavailableNote extends StatelessWidget {
   final Object? error;
   const MetricsUnavailableNote(this.error, {super.key});
@@ -257,19 +280,14 @@ class MetricsUnavailableNote extends StatelessWidget {
     final style = theme.textTheme.bodySmall?.copyWith(color: theme.hintColor);
     final e = error;
     final notInstalled = e is MetricsUnavailable && e.state == MetricsState.notInstalled;
-    final notReady = e is MetricsUnavailable && e.state == MetricsState.notReady;
-    final text = notInstalled
-        ? 'Metrics unavailable'
-        : notReady
-        ? 'Metrics not ready yet: metrics-server has no samples'
-        : 'Metrics unavailable: $e';
+    final (:text, :detail) = describeMetricsError(e);
     return Row(
       children: [
         Icon(Icons.query_stats, size: 13, color: theme.hintColor),
         const SizedBox(width: 6),
         Flexible(
           child: Tooltip(
-            message: '$e',
+            message: detail,
             child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
           ),
         ),
@@ -279,7 +297,7 @@ class MetricsUnavailableNote extends StatelessWidget {
   }
 }
 
-/// "Install metrics-server" link opening the add-on flow.
+/// "Install" link (after "metrics-server not installed") opening the add-on flow.
 class InstallMetricsServerLink extends StatelessWidget {
   final TextStyle? style;
   const InstallMetricsServerLink({super.key, this.style});
@@ -291,7 +309,7 @@ class InstallMetricsServerLink extends StatelessWidget {
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: () => requestAddon(context, AddonIds.metricsServer),
-        child: SelectionContainer.disabled(child: Text('Install metrics-server', style: (style ?? const TextStyle()).copyWith(color: accent))),
+        child: SelectionContainer.disabled(child: Text('Install', style: (style ?? const TextStyle()).copyWith(color: accent))),
       ),
     );
   }

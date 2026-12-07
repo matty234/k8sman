@@ -65,8 +65,8 @@ void main() {
     testWidgets('without metrics-server: request bars and an install link', (tester) async {
       await _pumpPage(tester, const NodesView(), MetricsFakeApi(resourceMetrics: false));
       expect(find.text('CPU requests'), findsOneWidget);
-      expect(find.text('Metrics unavailable'), findsOneWidget);
-      await tester.tap(find.text('Install metrics-server'));
+      expect(find.text('metrics-server not installed'), findsOneWidget);
+      await tester.tap(find.text('Install'));
       await tester.pumpAndSettle();
       expect(find.text('Dry run'), findsOneWidget);
       for (var w = 360.0; w <= 1800; w += 120) {

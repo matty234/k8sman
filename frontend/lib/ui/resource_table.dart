@@ -19,7 +19,7 @@ import 'widgets/editorial.dart' show HairlineBar;
 import '../state/app_state.dart';
 import '../state/cluster_error.dart';
 import '../state/table_controller.dart';
-import '../state/table_query.dart' show cellText, fieldKey, notReadyOf;
+import '../state/table_query.dart' show cellText, fieldKey, notReadyOf, problemFilter;
 import '../util/k8s.dart';
 import '../util/node_os.dart';
 import 'cluster_error_view.dart';
@@ -167,7 +167,7 @@ class _TableBodyState extends State<_TableBody> {
                   builder: (context, box) {
                     final reveal = _revealed.contains(tc.type.gk);
                     final layout = _layoutColumns(tc.columns, box.maxWidth, app.tablePrefs.of(tc.type.gk).widths,
-                        nameFit: _nameFit(rows), sameNamespace: _sameNamespace(rows), reveal: reveal);
+                        nameFit: _nameFit(rows), sameNamespace: _sameNamespace(tc, rows), reveal: reveal);
                     final widths = _stableWidths(layout.widths);
                     final dropped = layout.dropped.isEmpty ? const <String>[] : _stableDropped(layout.dropped);
                     final total = widths.fold<double>(0, (a, b) => a + b) + 18 + (dropped.isEmpty ? 0 : _moreWidth); // + gutters
@@ -250,12 +250,15 @@ class _TableBodyState extends State<_TableBody> {
     setState(() => _revealed.contains(gk) ? _revealed.remove(gk) : _revealed.add(gk));
   }
 
-  /// Every row is in one namespace (so a Namespace column says nothing).
-  /// Worked out again only when the rows change.
-  bool _sameNamespace(List<TableRowData> rows) {
-    if (identical(rows, _nsRows)) return _nsSame;
+  /// Every row is in one namespace (so a Namespace column says nothing):
+  /// the scope is one namespace, or the rows happen to share one. Worked
+  /// out again only when the rows change; no rows (a filter hiding them
+  /// all) keeps the last answer, so the columns don't jump.
+  bool _sameNamespace(TableController tc, List<TableRowData> rows) {
+    if (tc.type.namespaced && tc.scope.single != null) return true;
+    if (identical(rows, _nsRows) || rows.isEmpty) return _nsSame;
     _nsRows = rows;
-    final first = rows.firstOrNull?.namespace;
+    final first = rows.first.namespace;
     return _nsSame = first != null && rows.every((r) => r.namespace == first);
   }
 
@@ -1756,7 +1759,9 @@ class TableCellView extends StatelessWidget {
 }
 
 /// Empty table: when the list is empty only because of the namespace scope,
-/// offer a one-click switch to all namespaces.
+/// offer a one-click switch to all namespaces. When the filter hides
+/// everything: clear it, or search all namespaces (with how many problems
+/// are elsewhere, for `is:problem`, which the sidebar's summary knows).
 class _EmptyTable extends StatelessWidget {
   final TableController controller;
   const _EmptyTable({required this.controller});
@@ -1767,9 +1772,41 @@ class _EmptyTable extends StatelessWidget {
     final app = context.watch<AppState>();
     final tc = controller;
     final hint = TextStyle(color: theme.hintColor);
-    if (tc.filter.isNotEmpty) return Center(child: Text('No matches', style: hint));
     final scope = app.namespaceScope;
     final scoped = tc.type.namespaced && !scope.isAll;
+    if (tc.filter.trim().isNotEmpty) {
+      // Problems outside the scope: known without listing them.
+      final elsewhere = scoped && tc.filter.trim().toLowerCase() == problemFilter
+          ? tc.problems?.problemKeys(tc.type.gk).where((k) => !scope.contains(k.substring(0, k.indexOf('/')))).length
+          : null;
+      const small = ButtonStyle(visualDensity: VisualDensity.compact);
+      return Center(
+        child: Column(
+          key: const ValueKey('table-no-matches'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('No matches', style: hint),
+            const SizedBox(height: 8),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              TextButton(key: const ValueKey('no-matches-clear'), style: small, onPressed: () => tc.setFilter(''), child: const Text('Clear filter')),
+              if (scoped && elsewhere != 0) ...[
+                Text('·', style: hint),
+                if (elsewhere != null) ...[
+                  const SizedBox(width: 8),
+                  Text('$elsewhere in other namespaces', style: hint),
+                ],
+                TextButton(
+                  key: const ValueKey('no-matches-all-namespaces'),
+                  style: small,
+                  onPressed: () => app.setNamespace(null),
+                  child: Text(elsewhere != null ? 'Show' : 'Search all namespaces'),
+                ),
+              ],
+            ]),
+          ],
+        ),
+      );
+    }
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
