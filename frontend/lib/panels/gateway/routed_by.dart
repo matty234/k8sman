@@ -20,22 +20,56 @@ class ServiceRouteUse {
 }
 
 /// Routes whose backendRefs (or mirror filters) target Service [namespace]/[name].
-List<ServiceRouteUse> routesTargeting(List<RouteObj> routes, String namespace, String name) {
+List<ServiceRouteUse> routesTargeting(List<RouteObj> routes, String namespace, String name) =>
+    routesTargetingRef(routes, (b) => b.isService && b.namespace == namespace && b.name == name);
+
+/// Routes with a backendRef (or mirror filter) that [matches].
+List<ServiceRouteUse> routesTargetingRef(List<RouteObj> routes, bool Function(BackendRef b) matches) {
   final out = <ServiceRouteUse>[];
   for (final r in routes) {
     ServiceRouteUse? use;
     for (final rule in r.rules) {
       final refs = [for (final b in asMapList(rule['backendRefs'])) BackendRef.fromJson(b, r.namespace)];
       for (final b in refs) {
-        if (b.isService && b.namespace == namespace && b.name == name) use ??= ServiceRouteUse(r, percent: weightPercent(refs, b));
+        if (matches(b)) use ??= ServiceRouteUse(r, percent: weightPercent(refs, b));
       }
       for (final m in mirrorRefs(rule, r.namespace)) {
-        if (m.isService && m.namespace == namespace && m.name == name) use ??= ServiceRouteUse(r, mirror: true);
+        if (matches(m)) use ??= ServiceRouteUse(r, mirror: true);
       }
     }
     if (use != null) out.add(use);
   }
   return out;
+}
+
+/// [uses] as rows, unhealthy routes first: acceptance dot, link,
+/// hostnames and weight share.
+class RouteUseRows extends StatelessWidget {
+  final List<ServiceRouteUse> uses;
+  const RouteUseRows(this.uses, {super.key});
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final u in [...uses]..sort((a, b) => (RouteHealth.of(a.route).healthy ? 1 : 0).compareTo(RouteHealth.of(b.route).healthy ? 1 : 0)))
+          () {
+            final h = RouteHealth.of(u.route);
+            final sev = h.healthy ? Severity.ok : diagSeverity(h.level);
+            return InspectorRow(
+              dot: sev,
+              dotTooltip: h.label,
+              title: routeLink(u.route, showKind: true),
+              subtitle: dotLine([
+                if (u.route.hostnames.isNotEmpty) u.route.hostnames.join(', '),
+                if (u.percent != null) '${u.percent}% of its rule',
+                if (u.mirror) 'mirror',
+              ]),
+              trailing: [
+                if (!h.healthy)
+                  Text(h.label, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: severityColor(context, sev), fontWeight: FontWeight.w600)),
+              ],
+            );
+          }(),
+      ]);
 }
 
 /// "Routed by" for the Service panel: Gateway API routes sending traffic to
@@ -58,27 +92,7 @@ class RoutedBySection extends StatelessWidget {
           id: 'svc-routed-by',
           title: 'Routed by',
           trailing: SectionSummary(plural(uses.length, 'route')),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            for (final u in [...uses]..sort((a, b) => (RouteHealth.of(a.route).healthy ? 1 : 0).compareTo(RouteHealth.of(b.route).healthy ? 1 : 0)))
-              () {
-                final h = RouteHealth.of(u.route);
-                final sev = h.healthy ? Severity.ok : diagSeverity(h.level);
-                return InspectorRow(
-                  dot: sev,
-                  dotTooltip: h.label,
-                  title: routeLink(u.route, showKind: true),
-                  subtitle: dotLine([
-                    if (u.route.hostnames.isNotEmpty) u.route.hostnames.join(', '),
-                    if (u.percent != null) '${u.percent}% of its rule',
-                    if (u.mirror) 'mirror',
-                  ]),
-                  trailing: [
-                    if (!h.healthy)
-                      Text(h.label, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: severityColor(context, sev), fontWeight: FontWeight.w600)),
-                  ],
-                );
-              }(),
-          ]),
+          child: RouteUseRows(uses),
         );
       },
     );
